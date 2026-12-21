@@ -1,0 +1,11 @@
+{
+  "name": "ערב פוקר",
+  "short_name": "ערב פוקר",
+  "lang": "he",
+  "dir": "rtl",
+  "display": "standalone",
+  "start_url": "/",
+  "background_color": "#0B1A14",
+  "theme_color": "#0B1A14",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
