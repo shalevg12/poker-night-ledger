@@ -1,0 +1,55 @@
+import { describe, it, expect, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+
+vi.mock('../../src/data/useNight', () => ({ useNight: vi.fn() }))
+import { useNight } from '../../src/data/useNight'
+import { Settlement } from '../../src/screens/Settlement'
+
+const pl = (id: string, name: string, i: number) => ({ id, group_id: 'g', name, color_index: i })
+const bi = (id: string, p: string, a: number) => ({ id, night_id: 'n1', player_id: p, agorot: a, created_at: '' })
+const cnt = (p: string, c: number) => ({ night_id: 'n1', player_id: p, chips: c })
+const base = {
+  night: { id: 'n1', group_id: 'g', name: 'ערב חמישי', ratio: 10, default_buyin_agorot: 5000, ends_at: null, status: 'closed', created_at: '2026-12-21T18:00:00Z' },
+  players: [pl('shalev', 'שלו', 0), pl('dani', 'דני', 1), pl('avi', 'אבי', 2), pl('yossi', 'יוסי', 3)],
+  buyIns: [bi('1', 'shalev', 10000), bi('2', 'dani', 10000), bi('3', 'avi', 10000), bi('4', 'yossi', 5000)],
+  counts: [cnt('shalev', 1300), cnt('yossi', 900), cnt('avi', 800), cnt('dani', 500)],
+  isHost: false, loading: false, error: null,
+}
+function setup(over: Record<string, unknown> = {}) {
+  vi.mocked(useNight).mockReturnValue({ ...base, ...over } as never)
+  return render(
+    <MemoryRouter initialEntries={['/n/n1/settle']}>
+      <Routes>
+        <Route path="/n/:nightId/settle" element={<Settlement />} />
+        <Route path="*" element={<div>other</div>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('Settlement', () => {
+  it('shows winner and exactly 3 transfers', () => {
+    setup()
+    expect(screen.getByText('יוסי לוקח את הערב')).toBeInTheDocument()
+    expect(screen.getAllByText('+40 ₪').length).toBeGreaterThan(0)
+    expect(screen.getAllByTestId('transfer')).toHaveLength(3)
+  })
+  it('whatsapp link carries the encoded share text', () => {
+    setup()
+    const href = screen.getByRole('link', { name: /שתף בוואטסאפ/ }).getAttribute('href')!
+    expect(href.startsWith('https://wa.me/?text=')).toBe(true)
+    expect(decodeURIComponent(href.split('text=')[1])).toContain('דני ← יוסי 40 ₪')
+  })
+  it('shows both names on a tie for first', () => {
+    setup({
+      buyIns: [bi('1', 'shalev', 10000), bi('2', 'dani', 10000), bi('3', 'avi', 10000), bi('4', 'yossi', 10000)],
+      counts: [cnt('shalev', 1300), cnt('yossi', 1300), cnt('avi', 700), cnt('dani', 700)],
+    })
+    expect(screen.getByText('יוסי ושלו לוקחים את הערב')).toBeInTheDocument()
+  })
+  it('has no edit controls for viewers', () => {
+    setup()
+    expect(screen.queryByRole('button', { name: /כניסה|ספירה/ })).toBeNull()
+  })
+})
