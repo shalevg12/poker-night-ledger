@@ -48,7 +48,8 @@ export async function createGroup(name: string, players: string[]) {
 }
 
 export async function claimHost(groupId: string, recoveryCode: string): Promise<void> {
-  const token = await rpc<string>('claim_host', { p_group_id: groupId, p_recovery_code: recoveryCode })
+  const token = await rpc<string | null>('claim_host', { p_group_id: groupId, p_recovery_code: recoveryCode })
+  if (!token) throw new Error('forbidden')
   hostToken.set(groupId, token)
 }
 

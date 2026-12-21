@@ -36,8 +36,14 @@ begin
   perform add_player(t2, g, 'חדש');
   begin perform add_player(tok, g, 'x'); raise exception 'should fail';
   exception when others then if sqlerrm <> 'forbidden' then raise; end if; end;
-  begin perform claim_host(g, '000000x'); raise exception 'should fail';
-  exception when others then if sqlerrm <> 'forbidden' then raise; end if; end;
+  -- bad codes return null (no exception, so the failure counter persists) and lock out after 10
+  for i in 1..10 loop assert claim_host(g, '999999x') is null, 'bad code returns null'; end loop;
+  assert (select recovery_failures from groups where id = g) = 10, 'failures persisted';
+  -- correct code is refused while locked
+  assert claim_host(g, (select recovery_code from ctx)) is null, 'locked';
+  -- lock expires after 15 minutes
+  update groups set recovery_last_failure = now() - interval '16 minutes' where id = g;
+  assert claim_host(g, (select recovery_code from ctx)) is not null, 'unlocked after window';
 end $$;
 
 -- anon can read but not write, and cannot see token hashes

@@ -8,6 +8,7 @@ create table groups (
   host_token_hash text not null,
   recovery_code_hash text not null,
   recovery_failures int not null default 0,
+  recovery_last_failure timestamptz,
   created_at timestamptz not null default now()
 );
 

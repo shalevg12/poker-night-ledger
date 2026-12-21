@@ -41,6 +41,10 @@ begin
   return query select gid, tok, code;
 end $$;
 
+-- Returns a new host token, or NULL for a wrong code / temporary lockout.
+-- (Failures return instead of raising so the failure counter is committed, not rolled back.)
+-- 10 wrong codes lock recovery for 15 minutes, so a link-holder can't brute-force the 6 digits
+-- and can't lock the host out permanently.
 create or replace function claim_host(p_group_id uuid, p_recovery_code text) returns text
 language plpgsql security definer set search_path = public, extensions as $$
 declare
@@ -48,14 +52,19 @@ declare
   tok text;
 begin
   select * into g from groups where id = p_group_id for update;
-  if not found then raise exception 'forbidden'; end if;
-  if g.recovery_failures >= 10 then raise exception 'locked'; end if;
+  if not found then return null; end if;
+  if g.recovery_failures >= 10 and g.recovery_last_failure > now() - interval '15 minutes' then
+    return null;
+  end if;
   if g.recovery_code_hash <> _hash(p_group_id::text || ':' || coalesce(p_recovery_code, '')) then
-    update groups set recovery_failures = recovery_failures + 1 where id = p_group_id;
-    raise exception 'forbidden';
+    update groups
+       set recovery_failures = case when g.recovery_failures >= 10 then 1 else g.recovery_failures + 1 end,
+           recovery_last_failure = now()
+     where id = p_group_id;
+    return null;
   end if;
   tok := encode(gen_random_bytes(32), 'hex');
-  update groups set host_token_hash = _hash(tok), recovery_failures = 0 where id = p_group_id;
+  update groups set host_token_hash = _hash(tok), recovery_failures = 0, recovery_last_failure = null where id = p_group_id;
   return tok;
 end $$;
 
