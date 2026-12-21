@@ -68,3 +68,23 @@ describe('settlement', () => {
     expect(text).toContain('ערב חמישי')
   })
 })
+
+import { cumulativeStandings } from '../../src/domain/settlement'
+describe('cumulativeStandings', () => {
+  const r = (playerId: string, name: string, net: number) => ({ playerId, name, boughtIn: 0, cashOut: 0, net })
+  it('aggregates nets, nights and wins across nights', () => {
+    const out = cumulativeStandings([
+      [r('a', 'א', 4000), r('b', 'ב', -4000)],
+      [r('b', 'ב', 1000), r('a', 'א', -1000), r('c', 'ג', 0)],
+    ])
+    expect(out.map((x) => [x.playerId, x.net, x.nights, x.wins])).toEqual([
+      ['a', 3000, 2, 1],
+      ['c', 0, 1, 0],
+      ['b', -3000, 2, 1],
+    ])
+  })
+  it('counts ties for first as wins for all tied', () => {
+    const out = cumulativeStandings([[r('a', 'א', 1000), r('b', 'ב', 1000), r('c', 'ג', -2000)]])
+    expect(out.filter((x) => x.wins === 1).map((x) => x.playerId).sort()).toEqual(['a', 'b'])
+  })
+})

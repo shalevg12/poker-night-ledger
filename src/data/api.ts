@@ -114,3 +114,18 @@ export async function loadGroup(groupId: string): Promise<{ group: Group; player
   if (g.error) throw new Error(g.error.message)
   return { group: g.data, players: p.data ?? [], nights: n.data ?? [] }
 }
+
+export type GroupHistory = { group: Group; players: Player[]; nights: Night[]; buyIns: BuyIn[]; counts: Count[] }
+
+/** Group with all of its nights plus the buy-ins/counts of closed nights (for standings). */
+export async function loadGroupHistory(groupId: string): Promise<GroupHistory> {
+  const { group, players, nights } = await loadGroup(groupId)
+  const closed = nights.filter((n) => n.status === 'closed').map((n) => n.id)
+  if (closed.length === 0) return { group, players, nights, buyIns: [], counts: [] }
+  const sb = supabase()
+  const [bi, co] = await Promise.all([
+    sb.from('buy_ins').select('*').in('night_id', closed),
+    sb.from('counts').select('*').in('night_id', closed),
+  ])
+  return { group, players, nights, buyIns: bi.data ?? [], counts: co.data ?? [] }
+}

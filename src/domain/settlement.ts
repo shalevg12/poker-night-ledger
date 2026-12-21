@@ -57,3 +57,21 @@ export function shareText(nightName: string, dateLabel: string, results: PlayerR
   for (const t of transfers) lines.push(`${name(t.from)} ← ${name(t.to)} ${formatShekels(t.amount)}`)
   return lines.join('\n')
 }
+
+export type Standing = { playerId: string; name: string; net: Agorot; nights: number; wins: number }
+
+/** A "win" is the top positive net of a night; ties count for everyone tied. */
+export function cumulativeStandings(nights: PlayerResult[][]): Standing[] {
+  const map = new Map<string, Standing>()
+  for (const night of nights) {
+    const top = night.reduce((m, r) => Math.max(m, r.net), 0)
+    for (const r of night) {
+      const s = map.get(r.playerId) ?? { playerId: r.playerId, name: r.name, net: 0, nights: 0, wins: 0 }
+      s.net += r.net
+      s.nights += 1
+      if (top > 0 && r.net === top) s.wins += 1
+      map.set(r.playerId, s)
+    }
+  }
+  return [...map.values()].sort((a, b) => b.net - a.net || collator.compare(a.name, b.name))
+}
