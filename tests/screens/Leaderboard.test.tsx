@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom'
 
-vi.mock('../../src/data/api', () => ({ loadGroupHistory: vi.fn() }))
-import { loadGroupHistory } from '../../src/data/api'
+vi.mock('../../src/data/api', () => ({ loadGroupHistory: vi.fn(), claimHost: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(), loadGroup: vi.fn() }))
+import { claimHost, createNight, loadGroupHistory } from '../../src/data/api'
+import { hostToken, myGroups } from '../../src/data/hostToken'
 import { Leaderboard } from '../../src/screens/Leaderboard'
 
 const pl = (id: string, name: string, i: number) => ({ id, group_id: 'g', name, color_index: i })
@@ -11,14 +12,21 @@ const night = (id: string, name: string) => ({ id, group_id: 'g', name, ratio: 1
 const bi = (n: string, p: string, a: number) => ({ id: n + p, night_id: n, player_id: p, agorot: a, created_at: '' })
 const cnt = (n: string, p: string, c: number) => ({ night_id: n, player_id: p, chips: c })
 
-function setup(players: ReturnType<typeof pl>[], buyIns: ReturnType<typeof bi>[], counts: ReturnType<typeof cnt>[]) {
+function Night() {
+  const from = (useLocation().state as { from?: string } | null)?.from
+  return <div>{`night ${useParams().nightId}, from ${from ?? 'nowhere'}`}</div>
+}
+
+function setup(players: ReturnType<typeof pl>[], buyIns: ReturnType<typeof bi>[], counts: ReturnType<typeof cnt>[], state?: unknown) {
   vi.mocked(loadGroupHistory).mockResolvedValue({
     group: { id: 'g', name: 'חבורה' }, players, nights: [night('n1', 'ערב א'), night('n2', 'ערב ב')], buyIns, counts,
   } as never)
   return render(
-    <MemoryRouter initialEntries={['/g/g/leaderboard']}>
+    <MemoryRouter initialEntries={[{ pathname: '/g/g/leaderboard', state }]}>
       <Routes>
         <Route path="/g/:groupId/leaderboard" element={<Leaderboard />} />
+        <Route path="/n/:nightId" element={<Night />} />
+        <Route path="/n/:nightId/settle" element={<Night />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -58,19 +66,68 @@ describe('Leaderboard', () => {
     expect(screen.getByRole('link', { name: /ערב א/ })).toHaveAttribute('href', '/n/n1/settle')
   })
 
-  it('shows + ערב חדש only for the host', async () => {
-    setup(four, [], [])
+  it('an ended night knows the table to go back to', async () => {
+    setup(four, [bi('n1', 'a', 10000)], [cnt('n1', 'a', 1000)], { from: 'now' })
     await screen.findByTestId('podium')
-    expect(screen.queryByRole('button', { name: /ערב חדש/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'ערבים' }))
+    fireEvent.click(screen.getByRole('link', { name: /ערב א/ }))
+    expect(screen.getByText('night n1, from now')).toBeInTheDocument()
   })
 
-  it('a guest can reach the recovery code form; the admin does not need it', async () => {
-    const { unmount } = setup(four, [], [])
-    expect(await screen.findByRole('link', { name: /קוד שחזור/ })).toHaveAttribute('href', '/g/g/new')
-    unmount()
-    localStorage.setItem('pnl:host:g', 'tok')
+  it('+ ערב חדש opens an empty default table in this group', async () => {
+    hostToken.set('g', 'tok')
+    vi.mocked(createNight).mockResolvedValue('n9')
     setup(four, [], [])
-    await screen.findByTestId('podium')
-    expect(screen.queryByRole('link', { name: /קוד שחזור/ })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /ערב חדש/ }))
+    expect(await screen.findByText(/^night n9/)).toBeInTheDocument()
+    expect(createNight).toHaveBeenCalledExactlyOnceWith({ groupId: 'g', name: expect.any(String), ratio: 10, defaultBuyinAgorot: 5000, endsAt: null, playerIds: [] })
+  })
+
+  it('says so when the new table could not be opened, and can be tried again', async () => {
+    hostToken.set('g', 'tok')
+    vi.mocked(createNight).mockRejectedValue(new Error('Failed to fetch'))
+    setup(four, [], [])
+    fireEvent.click(await screen.findByRole('button', { name: /ערב חדש/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('אין חיבור')
+    expect(screen.getByRole('button', { name: /ערב חדש/ })).toBeEnabled()
+  })
+
+  describe('recovery code', () => {
+    const openForm = async () => fireEvent.click(await screen.findByRole('button', { name: /קוד שחזור/ }))
+    const submit = (code: string) => {
+      fireEvent.change(screen.getByLabelText('קוד שחזור'), { target: { value: code } })
+      fireEvent.click(screen.getByRole('button', { name: 'שחזור הניהול' }))
+    }
+
+    it('is offered to a guest, who gets no + ערב חדש; the admin does not need it', async () => {
+      const { unmount } = setup(four, [], [])
+      expect(await screen.findByRole('button', { name: /קוד שחזור/ })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /ערב חדש/ })).toBeNull()
+      unmount()
+      hostToken.set('g', 'tok')
+      setup(four, [], [])
+      await screen.findByTestId('podium')
+      expect(screen.queryByRole('button', { name: /קוד שחזור/ })).toBeNull()
+    })
+
+    it('the right code makes this phone the manager, also for tables opened later', async () => {
+      vi.mocked(claimHost).mockImplementation(async (g) => { hostToken.set(g, 'tok') })
+      setup(four, [], [])
+      await openForm()
+      submit('493817')
+      expect(await screen.findByRole('button', { name: /ערב חדש/ })).toBeInTheDocument()
+      expect(claimHost).toHaveBeenCalledWith('g', '493817')
+      expect(myGroups.list()).toEqual([{ id: 'g', name: 'חבורה' }])
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    })
+
+    it.each([['forbidden', 'קוד שחזור שגוי'], ['Failed to fetch', 'אין חיבור']])('%s is told apart', async (message, shown) => {
+      vi.mocked(claimHost).mockRejectedValue(new Error(message))
+      setup(four, [], [])
+      await openForm()
+      submit('111111')
+      expect(await screen.findByRole('alert')).toHaveTextContent(shown)
+      expect(myGroups.list()).toEqual([])
+    })
   })
 })

@@ -67,7 +67,7 @@ export function Settlement() {
         : <Button kind="ghost" className="side" loading={busy} onClick={next}>שולחן חדש</Button>}
     </>
   )
-  const leaderboard = <Button kind="ghost" icon="crown" className="full" onClick={() => nav(`/g/${night.group_id}/leaderboard`)}>טבלת הדירוג</Button>
+  const leaderboard = <Button kind="ghost" icon="crown" className="full" onClick={() => nav(`/g/${night.group_id}/leaderboard`, { state: { from } })}>טבלת הדירוג</Button>
   const toast = failed && <Toast kind="offline">אין חיבור. השולחן לא נפתח, נסו שוב</Toast>
 
   if (winners.length === 0) {

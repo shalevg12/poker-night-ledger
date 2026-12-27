@@ -1,6 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { loadNight, type BuyIn, type Night, type NightData } from '../data/api'
-import type { MyTable } from '../data/tables'
+import { useState } from 'react'
+import type { BuyIn, Night, NightData } from '../data/api'
 import { formatChips, formatShekels, shekelsToChips } from '../domain/money'
 import { clock, dayLabel, nextOccurrence } from '../domain/time'
 import { Avatar } from '../ui/Avatar'
@@ -221,35 +220,28 @@ export function PeopleList({ night, people }: { night: Night; people: Person[] }
   )
 }
 
-/** 17/25: who took part. `live` is given for the table on screen; any other table is loaded. */
-export function DetailsSheet({ table, live, onSettlement, onClose }: { table: MyTable; live?: NightData; onSettlement: () => void; onClose: () => void }) {
-  const [loaded, setLoaded] = useState<NightData | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
-  const isLive = !!live
-  useEffect(() => {
-    if (isLive) return
-    let alive = true
-    setFailed(false)
-    loadNight(table.id).then((d) => { if (alive) setLoaded(d) }).catch(() => { if (alive) setFailed(true) })
-    return () => { alive = false }
-  }, [table.id, isLive, attempt])
-
-  const data = live ?? loaded
-  const people = data ? peopleOf(data) : []
+/** 17: who takes part in the table on screen. */
+export function DetailsSheet({ data, onClose }: { data: NightData; onClose: () => void }) {
+  const { night } = data
+  const people = peopleOf(data)
   const total = people.reduce((t, p) => t + p.agorot, 0)
-  const closed = (data?.night.status ?? table.status) === 'closed'
-  let sub: ReactNode = 'טוענים…'
-  if (failed) sub = 'אין חיבור, הפרטים לא נטענו'
-  else if (data) {
-    sub = <>{dayLabel(data.night.created_at)} · {people.length === 1 ? 'שחקן אחד' : `${people.length} שחקנים`} · <Money agorot={total} />{closed ? ' · נסגר' : ' בקופה'}</>
-  }
   return (
-    <Sheet title={<bdi>{data?.night.name ?? table.name}</bdi>} sub={sub} onClose={onClose}>
-      {data && people.length > 0 && <PeopleList night={data.night} people={people} />}
-      {data && people.length === 0 && <p className="sheet-text muted">עוד אין שחקנים בשולחן</p>}
-      {failed && <Button onClick={() => setAttempt((n) => n + 1)}>ניסיון נוסף</Button>}
-      {data && closed && <Button onClick={onSettlement}>מי משלם למי</Button>}
+    <Sheet title={<bdi>{night.name}</bdi>} onClose={onClose}
+      sub={<>{dayLabel(night.created_at)} · {people.length === 1 ? 'שחקן אחד' : `${people.length} שחקנים`} · <Money agorot={total} /> בקופה</>}>
+      {people.length > 0 ? <PeopleList night={night} people={people} /> : <p className="sheet-text muted">עוד אין שחקנים בשולחן</p>}
+    </Sheet>
+  )
+}
+
+/** Moves a group's management to this phone, from the leaderboard. */
+export function RecoverySheet({ error, onEdit, onSubmit, onClose, busy }: Omit<Common, 'offline'> & { error: string | null; onEdit: () => void; onSubmit: (code: string) => void }) {
+  const [code, setCode] = useState('')
+  const blocked = busy || code.length !== 6
+  return (
+    <Sheet title="שחזור הניהול" sub="הניהול יעבור לטלפון הזה, והטלפון הקודם יאבד אותו" onClose={onClose} onSubmit={() => { if (!blocked) onSubmit(code) }}>
+      <Field label="קוד שחזור" inputMode="numeric" enterKeyHint="go" autoFocus value={code} error={error} help="6 ספרות, מתוך הגדרות השולחן בטלפון של המנהל"
+        onChange={(e) => { setCode(digits(e.target.value)); onEdit() }} />
+      <Button type="submit" disabled={blocked} loading={busy}>שחזור הניהול</Button>
     </Sheet>
   )
 }

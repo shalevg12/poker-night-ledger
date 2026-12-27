@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
 vi.mock('../../src/data/useNight', () => ({ useNight: vi.fn() }))
 vi.mock('../../src/data/api', () => ({
@@ -28,6 +28,8 @@ const base = {
   counts: [], isHost: true, bankAgorot: 37000, bankChips: 3700, lastBuyIn: undefined, loading: false, error: null, offline: false, reload,
 }
 
+const LeaderboardStub = () => <div>leaderboard from {(useLocation().state as { from?: string } | null)?.from}</div>
+
 function setup(over: Record<string, unknown> = {}, url = '/n/n1') {
   vi.mocked(useNight).mockReturnValue({ ...base, ...over } as never)
   return render(
@@ -35,7 +37,7 @@ function setup(over: Record<string, unknown> = {}, url = '/n/n1') {
       <Routes>
         <Route path="/n/:nightId" element={<LiveTable />} />
         <Route path="/n/:nightId/count" element={<div>count</div>} />
-        <Route path="/g/g/leaderboard" element={<div>leaderboard</div>} />
+        <Route path="/g/g/leaderboard" element={<LeaderboardStub />} />
         <Route path="/n/:nightId/settle" element={<div>settle</div>} />
       </Routes>
     </MemoryRouter>,
@@ -224,14 +226,25 @@ describe('LiveTable, admin', () => {
     click('ניסיון נוסף')
     expect(reload).toHaveBeenCalled()
   })
-  it("tapping a closed table's token shows its details over this one", async () => {
-    myTables.put({ ...night, id: 'old', name: 'פוקר של שישי', status: 'closed', created_at: '2026-12-18T18:00:00Z' } as never)
-    vi.mocked(api.loadNight).mockResolvedValue({ ...base, night: { ...night, id: 'old', name: 'פוקר של שישי', status: 'closed', created_at: '2026-12-18T18:00:00Z' } } as never)
+  it('the scroller names the active tables and leaves out the ended ones', () => {
+    myTables.put({ ...night, id: 'ended', name: 'פוקר של שישי', status: 'closed' } as never)
+    myTables.put({ ...night, id: 'counted', name: 'הבלוף הגדול', status: 'counting' } as never)
+    myTables.put({ ...night, id: 'other', name: 'אול אין' } as never)
     setup()
-    click(/פוקר של שישי/)
-    expect(await dialog().findByText(/נסגר/)).toHaveTextContent('18.12 · 4 שחקנים · ₪370 · נסגר')
-    click('מי משלם למי')
-    expect(screen.getByText('settle')).toBeInTheDocument()
+    const tokens = within(screen.getByRole('navigation', { name: 'השולחנות שלי' })).getAllByRole('button', { name: /פרטי השולחן/ })
+    expect(tokens.map((t) => t.textContent).sort()).toEqual(['אול אין', 'הבלוף הגדול', 'ליל האסים'])
+  })
+  it('a table that ended meanwhile leaves the scroller', async () => {
+    myTables.put({ ...night, id: 'other', name: 'אול אין' } as never)
+    vi.mocked(api.loadNights).mockResolvedValue([{ ...night, id: 'other', name: 'אול אין', status: 'closed' }] as never)
+    setup()
+    expect(screen.getByRole('button', { name: /אול אין/ })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: /אול אין/ })).toBeNull())
+  })
+  it('the leaderboard is told which table to come back to', () => {
+    setup()
+    click('טבלת הדירוג')
+    expect(screen.getByText('leaderboard from n1')).toBeInTheDocument()
   })
 })
 
@@ -243,7 +256,7 @@ describe('LiveTable, guest', () => {
     expect(screen.queryByRole('button', { name: 'הגדרות השולחן' })).toBeNull()
     expect(screen.queryByText('493817')).toBeNull()
     click('טבלת הדירוג')
-    expect(screen.getByText('leaderboard')).toBeInTheDocument()
+    expect(screen.getByText(/leaderboard/)).toBeInTheDocument()
   })
   it('without an invite there is nothing to press but the details', () => {
     setup(guest)

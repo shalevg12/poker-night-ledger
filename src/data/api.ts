@@ -57,10 +57,6 @@ export async function claimHost(groupId: string, recoveryCode: string): Promise<
   savedCode.set(groupId, recoveryCode)
 }
 
-export async function addPlayer(groupId: string, name: string): Promise<string> {
-  return rpc<string>('add_player', { p_host_token: tokenFor(groupId), p_group_id: groupId, p_name: name })
-}
-
 export async function createNight(a: {
   groupId: string
   name: string

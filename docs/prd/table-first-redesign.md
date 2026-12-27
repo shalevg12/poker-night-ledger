@@ -50,8 +50,13 @@ Opening the app drops you straight onto a 3D poker table. You fill seats, record
 - Admin taps **"End game"** → chip count → settlement (who pays whom). This reuses the existing Count and Settlement logic.
 
 ### 8. Tables list (top-left)
-- A horizontal scroller at the top-left shows the tables this phone opened or joined, with the active one highlighted.
-- Tapping a table opens its details: participants, who joined when, and how much each bought in (total and per buy-in).
+*Updated 2026-12-27.*
+
+- A horizontal scroller at the top-left shows the **active** tables this phone opened or joined: open or being counted. The one on screen is highlighted. A table that ended leaves the scroller.
+- Each button shows the **table's name**, not its date. A long name is cut with an ellipsis.
+- Tapping a table opens it. Tapping the one on screen, or arriving at an open one from the scroller, shows its details: participants, who joined when, and how much each bought in (total and per buy-in). A table being counted opens on its count.
+- The crown at the start of the scroller opens the group's leaderboard. **Ended nights** and their settlements are reached there, under "ערבים".
+- **"ערב חדש"** in the leaderboard (admin only) opens a new, empty table with the defaults from section 2, like everywhere else in the app. A guest sees "יש לי קוד שחזור למנהל" there instead, which moves the management to their phone.
 
 ## Permissions summary
 

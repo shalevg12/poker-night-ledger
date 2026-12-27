@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { loadGroupHistory, type GroupHistory } from '../data/api'
-import { hostToken } from '../data/hostToken'
+import { claimHost, loadGroupHistory, type GroupHistory } from '../data/api'
+import { errorCode } from '../data/errors'
+import { hostToken, myGroups } from '../data/hostToken'
+import { newTable } from '../data/tables'
 import { computeResults, cumulativeStandings, type Standing } from '../domain/settlement'
+import { RecoverySheet } from '../table/sheets'
 import { ActionDock } from '../ui/ActionDock'
 import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
 import { GlassPanel } from '../ui/GlassPanel'
-import { GoldButton } from '../ui/GoldButton'
 import { Money } from '../ui/Money'
 import { ScreenBg } from '../ui/ScreenBg'
 
@@ -16,10 +18,16 @@ const BLOCK = { 1: { h: 110, bg: 'linear-gradient(#FFE7A3,#A97A26)' }, 2: { h: 8
 export function Leaderboard() {
   const { groupId = '' } = useParams()
   const nav = useNavigate()
-  const cameFromApp = useLocation().key !== 'default'
+  const location = useLocation()
+  const cameFromApp = location.key !== 'default'
+  /** The table to come back to after looking at an ended night. */
+  const from = (location.state as { from?: string } | null)?.from
   const [h, setH] = useState<GroupHistory | null>(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<'players' | 'nights'>('players')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [recovering, setRecovering] = useState(false)
   const isHost = !!hostToken.get(groupId)
 
   useEffect(() => {
@@ -48,6 +56,31 @@ export function Leaderboard() {
   // DOM order in an RTL row: 2nd (right), 1st (center), 3rd (left).
   const podium = ([2, 1, 3] as const).filter((place) => top3[place - 1]).map((place) => ({ place, s: top3[place - 1] }))
   const rest = standings.slice(3)
+
+  async function openTable() {
+    setBusy(true)
+    setFailure(null)
+    try {
+      nav(`/n/${await newTable(groupId)}`)
+    } catch (e) {
+      setFailure(errorCode(e) === 'forbidden' ? 'אין לטלפון הזה הרשאה לפעולה' : 'אין חיבור. השולחן לא נפתח, נסו שוב')
+      setBusy(false)
+    }
+  }
+
+  async function recover(code: string) {
+    setBusy(true)
+    setFailure(null)
+    try {
+      await claimHost(groupId, code)
+      // New tables look for a managed group in this list.
+      myGroups.add({ id: groupId, name: h!.group.name })
+      setRecovering(false)
+    } catch (e) {
+      setFailure(errorCode(e) === 'forbidden' ? 'קוד שחזור שגוי' : 'אין חיבור. נסו שוב')
+    }
+    setBusy(false)
+  }
 
   return (
     <main style={{ padding: 20, paddingBottom: 120, maxWidth: 420, margin: '0 auto' }}>
@@ -89,7 +122,7 @@ export function Leaderboard() {
         <div style={{ display: 'grid', gap: 8 }}>
           {closedNights.length === 0 && <GlassPanel style={{ padding: 12 }}>עוד אין ערבים סגורים</GlassPanel>}
           {closedNights.map((n) => (
-            <Link key={n.id} to={`/n/${n.id}/settle`} style={{ color: 'var(--text)', textDecoration: 'none' }}>
+            <Link key={n.id} to={`/n/${n.id}/settle`} state={{ from }} style={{ color: 'var(--text)', textDecoration: 'none' }}>
               <GlassPanel style={{ padding: 12, display: 'flex', justifyContent: 'space-between' }}>
                 <span>{n.name}</span>
                 <span style={{ color: 'var(--muted)' }}>{new Date(n.created_at).toLocaleDateString('he-IL')}</span>
@@ -99,12 +132,14 @@ export function Leaderboard() {
         </div>
       )}
 
-      {!isHost && <p style={{ textAlign: 'center' }}><Link to={`/g/${groupId}/new`} style={{ color: 'var(--muted)', display: 'inline-block', padding: 12 }}>יש לי קוד שחזור למנהל</Link></p>}
+      {!isHost && <p style={{ textAlign: 'center' }}><button type="button" onClick={() => { setFailure(null); setRecovering(true) }} style={{ border: 0, background: 'none', color: 'var(--muted)', font: 'inherit', textDecoration: 'underline', padding: 12, cursor: 'pointer' }}>יש לי קוד שחזור למנהל</button></p>}
+      {failure && !recovering && <p role="alert" style={{ textAlign: 'center', color: 'var(--text-danger)' }}>{failure}</p>}
 
       <ActionDock>
-        {isHost && <GoldButton onClick={() => nav(`/g/${groupId}/new`)}>+ ערב חדש</GoldButton>}
+        {isHost && <Button icon="plus" loading={busy} onClick={openTable}>ערב חדש</Button>}
         <Button kind="ghost" onClick={() => (cameFromApp ? nav(-1) : nav('/'))}>חזרה</Button>
       </ActionDock>
+      {recovering && <RecoverySheet busy={busy} error={failure} onEdit={() => setFailure(null)} onSubmit={recover} onClose={() => { setRecovering(false); setFailure(null) }} />}
     </main>
   )
 }
