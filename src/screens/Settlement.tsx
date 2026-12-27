@@ -4,6 +4,7 @@ import { myTables, newTable } from '../data/tables'
 import { useNight } from '../data/useNight'
 import { computeResults, minimizeTransfers, shareText } from '../domain/settlement'
 import { FeltMessage, initial, LoadingScene, NO_SEATS, Scene } from '../table/Scene'
+import { Scroller } from '../table/Scroller'
 import { Avatar } from '../ui/Avatar'
 import { Button, LinkButton } from '../ui/Button'
 import { DimScreen } from '../ui/DimScreen'
@@ -75,8 +76,11 @@ export function Settlement() {
       <main className="table-screen">
         <Scene seats={[]}>
           <img className="even-bank" src="/assets/table/bank.png" alt="" />
-          <FeltMessage low title="ערב מאוזן">כולם סיימו עם מה שהביאו. אין מה להעביר</FeltMessage>
+          {results.length === 0
+            ? <FeltMessage low title="השולחן נסגר">אף אחד לא שיחק בו</FeltMessage>
+            : <FeltMessage low title="ערב מאוזן">כולם סיימו עם מה שהביאו. אין מה להעביר</FeltMessage>}
         </Scene>
+        <header className="table-head"><Scroller /></header>
         {toast}
         <div className="table-dock">{leaderboard}{dock}</div>
       </main>
@@ -85,6 +89,7 @@ export function Settlement() {
 
   return (
     <DimScreen dock={dock}>
+      <Scroller inline />
       <section className="winner">
         <Icon name="crown" />
         <div className="winner-faces">{winners.map((w) => <span key={w.playerId}>{face(w.playerId, 76, true)}</span>)}</div>

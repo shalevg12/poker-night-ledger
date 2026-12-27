@@ -106,7 +106,7 @@ describe('Count', () => {
     setup({ isHost: false })
     expect(screen.getByText('סופרים ז׳יטונים')).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).toBeNull()
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByRole('button', { name: /סגירת|חזרה/ })).toBeNull()
     expect(screen.getByText('1,300')).toBeInTheDocument()
   })
 })

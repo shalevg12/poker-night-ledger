@@ -1,4 +1,4 @@
-import { createGroup, createNight, loadGroup, type Night, type NightStatus } from './api'
+import { createGroup, createNight, type Night, type NightStatus } from './api'
 import { hostToken, myGroups, recoveryCode } from './hostToken'
 
 /** A table this phone opened or joined. */
@@ -94,22 +94,7 @@ async function create(preferredGroup?: string): Promise<string> {
   return id
 }
 
-/** The guest's "table of my own": the open one they already manage, or a new one. */
-export async function ownTable(): Promise<string> {
-  return myTables.list().find((t) => t.status !== 'closed' && hostToken.get(t.groupId))?.id ?? newTable()
-}
-
-/** Which table the app opens on: the last one used that isn't closed, else the last one used, else a new one. */
-export async function startTable(): Promise<string> {
-  if (myTables.list().length === 0) await importOldNights()
-  const byUse = myTables.list().sort((a, b) => b.openedAt - a.openedAt)
-  return (byUse.find((t) => t.status !== 'closed') ?? byUse[0])?.id ?? newTable()
-}
-
-/** Phones that used the app before tables existed only remember groups. */
-async function importOldNights(): Promise<void> {
-  for (const g of myGroups.list()) {
-    const { nights } = await loadGroup(g.id)
-    for (const n of nights.slice(0, 20)) myTables.put(n, { openedAt: Date.parse(n.created_at) })
-  }
+/** The group whose leaderboard this phone cares about: that of the last table it was at. */
+export function lastGroup(): string | undefined {
+  return myTables.list().sort((a, b) => b.openedAt - a.openedAt)[0]?.groupId ?? myGroups.list()[0]?.id
 }

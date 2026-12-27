@@ -9,7 +9,7 @@ The app spreads a poker night across several screens (Start → New night → Li
 
 ## Goal
 
-Opening the app drops you straight onto a 3D poker table. You fill seats, record buy-ins and finish the night from that screen, using minimal surrounding UI.
+Everything about a night happens on one 3D poker table. You fill seats, record buy-ins and finish the night from that screen, using minimal surrounding UI.
 
 ## Users
 
@@ -19,12 +19,18 @@ Opening the app drops you straight onto a 3D poker table. You fill seats, record
 ## Requirements
 
 ### 1. Table is the home screen
-- The app opens on the table screen. The visual reference is the Figma "Generated Image" of a dark, premium, lit oval table with a green felt and leather rail, in portrait (864×1536).
+- A night is run from the table screen; section 2 says what the app opens on. The visual reference is the Figma "Generated Image" of a dark, premium, lit oval table with a green felt and leather rail, in portrait (864×1536).
 - **Visual direction:** a rich 3D table; the surrounding UI is minimal, with few windows and everything done from this screen. This keeps Shalev's earlier "premium casino / live 3D table" decision.
 - Hebrew, right-to-left, mobile portrait first.
 
-### 2. Auto-created table
-- If this phone has no active table, the app creates one automatically with an invented, fun name. The name shows at the top of the screen.
+### 2. Opening the app and opening a table
+*Updated 2026-12-27: tables are no longer created automatically.*
+
+- The app opens on a list of **all active tables, everyone's**, also on a phone that has no link. Active means open or being counted, and opened less than **24 hours** ago.
+- If there is no active table, a **big "+"** is shown instead. Only pressing it opens a table, with an invented, fun name. The name shows at the top of the screen.
+- A table open for more than 24 hours isn't shown and doesn't stop the "+" from appearing. Its link still works.
+- Anyone can watch any table. Whoever isn't the admin and has no invite sees "כדי להתיישב, בקשו מהמנהל קישור הזמנה".
+- The admin can close an **empty** table too: "סיום" asks to confirm and closes it without a count. It gets no settlement and isn't listed among the ended nights.
 - A **pencil** next to the name lets the admin rename the table and edit its settings. Only the admin sees the pencil.
 - Defaults: **₪1 = 10 chips**, **buy-in ₪50**, no end time.
 
@@ -52,7 +58,8 @@ Opening the app drops you straight onto a 3D poker table. You fill seats, record
 ### 8. Tables list (top-left)
 *Updated 2026-12-27.*
 
-- A horizontal scroller at the top-left shows the **active** tables this phone opened or joined: open or being counted. The one on screen is highlighted. A table that ended leaves the scroller.
+- A horizontal scroller at the top-left shows the same **active** tables as section 2, everyone's. The one on screen is highlighted. A table that ended leaves the scroller.
+- It appears on the table, the count, the settlement and the leaderboard.
 - Each button shows the **table's name**, not its date. A long name is cut with an ellipsis.
 - Tapping a table opens it. Tapping the one on screen, or arriving at an open one from the scroller, shows its details: participants, who joined when, and how much each bought in (total and per buy-in). A table being counted opens on its count.
 - The crown at the start of the scroller opens the group's leaderboard. **Ended nights** and their settlements are reached there, under "ערבים".

@@ -3,8 +3,8 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 vi.mock('../../src/data/useNight', () => ({ useNight: vi.fn() }))
-vi.mock('../../src/data/api', () => ({ createGroup: vi.fn(), createNight: vi.fn().mockResolvedValue('n2') }))
-import { createNight } from '../../src/data/api'
+vi.mock('../../src/data/api', () => ({ createGroup: vi.fn(), createNight: vi.fn().mockResolvedValue('n2'), loadActiveNights: vi.fn().mockResolvedValue([]) }))
+import { createNight, loadActiveNights } from '../../src/data/api'
 import { hostToken } from '../../src/data/hostToken'
 import { useNight } from '../../src/data/useNight'
 import { Settlement } from '../../src/screens/Settlement'
@@ -74,5 +74,15 @@ describe('Settlement', () => {
     setup(over)
     fireEvent.click(screen.getByRole('button', { name: 'טבלת הדירוג' }))
     expect(screen.getByText('leaderboard')).toBeInTheDocument()
+  })
+  it.each([['a winner', {}], ['everyone even', { counts: [cnt('shalev', 1000), cnt('dani', 1000), cnt('avi', 1000), cnt('yossi', 500)] }]])('shows the active tables with %s', async (_, over) => {
+    vi.mocked(loadActiveNights).mockResolvedValueOnce([{ ...base.night, id: 'n5', name: 'אול אין', status: 'open', created_at: new Date().toISOString() }] as never)
+    setup(over)
+    expect(await screen.findByRole('button', { name: /אול אין/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /ערב חמישי/ })).toBeNull()
+  })
+  it('says so when nobody played', () => {
+    setup({ players: [], buyIns: [], counts: [] })
+    expect(screen.getByText('אף אחד לא שיחק בו')).toBeInTheDocument()
   })
 })

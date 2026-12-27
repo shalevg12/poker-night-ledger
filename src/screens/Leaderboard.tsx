@@ -5,6 +5,7 @@ import { errorCode } from '../data/errors'
 import { hostToken, myGroups } from '../data/hostToken'
 import { newTable } from '../data/tables'
 import { computeResults, cumulativeStandings, type Standing } from '../domain/settlement'
+import { Scroller } from '../table/Scroller'
 import { RecoverySheet } from '../table/sheets'
 import { ActionDock } from '../ui/ActionDock'
 import { Avatar } from '../ui/Avatar'
@@ -45,7 +46,7 @@ export function Leaderboard() {
         Object.fromEntries(h.counts.filter((c) => c.night_id === n.id).map((c) => [c.player_id, c.chips])),
       ),
     )
-    return { standings: cumulativeStandings(perNight), closedNights: closed }
+    return { standings: cumulativeStandings(perNight), closedNights: closed.filter((n) => h.buyIns.some((b) => b.night_id === n.id)) } // one that ended empty has nothing to show
   }, [h])
 
   if (error) return <main style={{ padding: 24 }}>{error}</main>
@@ -85,6 +86,7 @@ export function Leaderboard() {
   return (
     <main style={{ padding: 20, paddingBottom: 120, maxWidth: 420, margin: '0 auto' }}>
       <ScreenBg variant="dim" />
+      <Scroller inline />
       <h1 style={{ fontFamily: 'var(--font-display)', margin: '8px 0' }}>{h.group.name}</h1>
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
         {(['players', 'nights'] as const).map((t) => (
