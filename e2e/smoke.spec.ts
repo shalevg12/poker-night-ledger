@@ -13,7 +13,7 @@ async function seat(page: Page, chair: number, name: string) {
 }
 
 test('full night: open on a table, seat, invite, re-buy, undo, count, settle', async ({ page, browser }) => {
-  // Nothing opens by itself. With no active table, the + is the way in. (Needs a database without active tables.)
+  // Nothing opens by itself. The + is the way in. (Needs a database without active tables.)
   await page.goto('/')
   await page.getByRole('button', { name: 'פתיחת שולחן' }).click()
   await expect(page.getByText('השולחן מוכן')).toBeVisible()
@@ -60,7 +60,7 @@ test('full night: open on a table, seat, invite, re-buy, undo, count, settle', a
   const guest = await guestPhone.newPage()
   // Without the link they still find the table, but only to watch.
   await guest.goto('/')
-  await guest.getByRole('link').click()
+  await guest.getByRole('button', { name: /פרטי השולחן/ }).click()
   await expect(guest.getByText('כדי להתיישב, בקשו מהמנהל קישור הזמנה')).toBeVisible()
   await expect(guest.getByRole('button', { name: /פנוי/ })).toHaveCount(0)
   await guest.goto(invite)
@@ -122,7 +122,7 @@ test('full night: open on a table, seat, invite, re-buy, undo, count, settle', a
   await guest.goto(page.url())
   await guest.getByRole('button', { name: 'סיום' }).click()
   await guest.getByRole('button', { name: 'סגירת השולחן' }).click()
-  await expect(guest.getByRole('heading', { name: 'שולחנות פעילים' })).toBeVisible()
-  await expect(guest.getByRole('link')).toHaveCount(1)
+  await expect(guest.getByRole('button', { name: 'פתיחת שולחן' })).toBeVisible()
+  await expect(guest.getByRole('button', { name: /פרטי השולחן/ })).toHaveCount(1)
   await guestPhone.close()
 })

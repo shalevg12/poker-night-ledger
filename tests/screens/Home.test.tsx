@@ -29,15 +29,22 @@ beforeEach(() => {
 })
 
 describe('Home', () => {
-  it("lists everyone's active tables on a phone that knows none, and opens nothing by itself", async () => {
+  it("keeps the + and shows everyone's active tables above it, and opens nothing by itself", async () => {
     vi.mocked(loadActiveNights).mockResolvedValue([night('a', 'ליל האסים', 1), night('b', 'אול אין', 2, 'counting')] as never)
     setup()
-    expect((await screen.findAllByRole('link')).map((l) => l.getAttribute('href'))).toEqual(['/n/a', '/n/b'])
-    expect(screen.getByRole('link', { name: /אול אין/ })).toHaveTextContent('בספירה')
-    expect(screen.queryByRole('button', { name: 'פתיחת שולחן' })).toBeNull()
+    expect((await screen.findAllByRole('button', { name: /פרטי השולחן/ })).map((b) => b.textContent)).toEqual(['ליל האסים', 'אול אין'])
+    expect(screen.getByRole('button', { name: 'פתיחת שולחן' })).toBeEnabled()
     expect(createNight).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /אול אין/ }))
+    expect(screen.getByText('night b')).toBeInTheDocument()
   })
-  it('a table from more than a day ago is not shown and does not hide the +', async () => {
+  it('opens another table while one is active', async () => {
+    vi.mocked(loadActiveNights).mockResolvedValue([night('a', 'ליל האסים', 1)] as never)
+    setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'פתיחת שולחן' }))
+    expect(await screen.findByText('night new')).toBeInTheDocument()
+  })
+  it('a table from more than a day ago is not shown', async () => {
     vi.mocked(loadActiveNights).mockResolvedValue([night('old', 'נשכח', 24.5)] as never)
     setup()
     expect(await screen.findByRole('button', { name: 'פתיחת שולחן' })).toBeInTheDocument()

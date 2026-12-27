@@ -9,7 +9,7 @@ import { Icon } from '../ui/Icon'
  * Everyone's active tables, by name: newest at the physical left, the one on screen in gold.
  * Ended ones live in the leaderboard, behind the crown.
  */
-export function Scroller({ current, onCurrent, leaderboard, inline }: {
+export function Scroller({ current, onCurrent, leaderboard, inline, watch }: {
   /** The night on screen: shown as it is here, without waiting for the list. */
   current?: Night
   onCurrent?: () => void
@@ -17,6 +17,8 @@ export function Scroller({ current, onCurrent, leaderboard, inline }: {
   leaderboard?: { groupId: string; from?: string }
   /** In the flow of a page, rather than over the table. */
   inline?: boolean
+  /** Open a table as it is, without its details on top. */
+  watch?: boolean
 }) {
   const nav = useNavigate()
   const { nights } = useActiveTables()
@@ -38,7 +40,7 @@ export function Scroller({ current, onCurrent, leaderboard, inline }: {
         return (
           <button key={t.id} ref={on ? active : undefined} type="button" className={on ? 'token active' : 'token'}
             aria-current={on ? 'true' : undefined} aria-label={`פרטי השולחן ${t.name}`}
-            onClick={() => (on ? onCurrent?.() : nav(`/n/${t.id}`, { state: { details: true } }))}>
+            onClick={() => (on ? onCurrent?.() : nav(`/n/${t.id}`, watch ? undefined : { state: { details: true } }))}>
             <span><bdi>{t.name}</bdi></span>
           </button>
         )

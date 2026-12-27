@@ -26,9 +26,10 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 ### 2. Opening the app and opening a table
 *Updated 2026-12-27: tables are no longer created automatically.*
 
-- The app opens on a list of **all active tables, everyone's**, also on a phone that has no link. Active means open or being counted, and opened less than **24 hours** ago.
-- If there is no active table, a **big "+"** is shown instead. Only pressing it opens a table, with an invented, fun name. The name shows at the top of the screen.
-- A table open for more than 24 hours isn't shown and doesn't stop the "+" from appearing. Its link still works.
+- The app always opens on an **empty table with a big "+"**. Only pressing it opens a table, with an invented, fun name. The name shows at the top of the screen.
+- **All active tables, everyone's**, show in the scroller at the top (section 8), also on a phone that has no link. Active means open or being counted, and opened less than **24 hours** ago. Tapping one opens it to watch.
+- The "+" is there whether or not other tables are active.
+- A table open for more than 24 hours isn't shown. Its link still works.
 - Anyone can watch any table. Whoever isn't the admin and has no invite sees "כדי להתיישב, בקשו מהמנהל קישור הזמנה".
 - The admin can close an **empty** table too: "סיום" asks to confirm and closes it without a count. It gets no settlement and isn't listed among the ended nights.
 - A **pencil** next to the name lets the admin rename the table and edit its settings. Only the admin sees the pencil.
@@ -59,9 +60,9 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 *Updated 2026-12-27.*
 
 - A horizontal scroller at the top-left shows the same **active** tables as section 2, everyone's. The one on screen is highlighted. A table that ended leaves the scroller.
-- It appears on the table, the count, the settlement and the leaderboard.
+- It appears on the opening screen, the table, the count, the settlement and the leaderboard.
 - Each button shows the **table's name**, not its date. A long name is cut with an ellipsis.
-- Tapping a table opens it. Tapping the one on screen, or arriving at an open one from the scroller, shows its details: participants, who joined when, and how much each bought in (total and per buy-in). A table being counted opens on its count.
+- Tapping a table opens it. Tapping the one on screen, or arriving at an open one from another table's scroller, shows its details: participants, who joined when, and how much each bought in (total and per buy-in). A table being counted opens on its count.
 - The crown at the start of the scroller opens the group's leaderboard. **Ended nights** and their settlements are reached there, under "ערבים".
 - **"ערב חדש"** in the leaderboard (admin only) opens a new, empty table with the defaults from section 2, like everywhere else in the app. A guest sees "יש לי קוד שחזור למנהל" there instead, which moves the management to their phone.
 
