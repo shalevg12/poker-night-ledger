@@ -17,9 +17,9 @@ function Night() {
   return <div>{`night ${useParams().nightId}, from ${from ?? 'nowhere'}`}</div>
 }
 
-function setup(players: ReturnType<typeof pl>[], buyIns: ReturnType<typeof bi>[], counts: ReturnType<typeof cnt>[], state?: unknown) {
+function setup(players: ReturnType<typeof pl>[], buyIns: ReturnType<typeof bi>[], counts: ReturnType<typeof cnt>[], state?: unknown, cashOuts: unknown[] = []) {
   vi.mocked(loadGroupHistory).mockResolvedValue({
-    group: { id: 'g', name: 'חבורה' }, players, nights: [night('n1', 'ערב א'), night('n2', 'ערב ב')], buyIns, counts,
+    group: { id: 'g', name: 'חבורה' }, players, nights: [night('n1', 'ערב א'), night('n2', 'ערב ב')], buyIns, counts, cashOuts,
   } as never)
   return render(
     <MemoryRouter initialEntries={[{ pathname: '/g/g/leaderboard', state }]}>
@@ -32,6 +32,16 @@ function setup(players: ReturnType<typeof pl>[], buyIns: ReturnType<typeof bi>[]
   )
 }
 const four = [pl('a', 'אבי', 0), pl('b', 'בן', 1), pl('c', 'גיל', 2), pl('d', 'דני', 3)]
+
+describe('Leaderboard, someone left early', () => {
+  it('counts the game result and ignores payments', async () => {
+    setup([pl('a', 'אבא', 0), pl('b', 'בני', 1)], [bi('n1', 'a', 10000), bi('n1', 'b', 10000)], [cnt('n1', 'b', 1700)], undefined,
+      [{ id: 'c', night_id: 'n1', player_id: 'a', chips: 300, pay_from: 'a', pay_to: 'b', pay_agorot: 7000, created_at: '' }])
+    const podium = await screen.findByTestId('podium')
+    expect(podium).toHaveTextContent('+₪70')
+    expect(podium).toHaveTextContent('−₪70')
+  })
+})
 
 describe('Leaderboard', () => {
   beforeEach(() => { localStorage.clear(); vi.clearAllMocks() })

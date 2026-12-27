@@ -90,3 +90,53 @@ describe('cumulativeStandings', () => {
     expect(out.filter((x) => x.wins === 1).map((x) => x.playerId).sort()).toEqual(['a', 'b'])
   })
 })
+
+import { chipsTaken, outstanding, paymentsOf } from '../../src/domain/settlement'
+describe('leaving the table', () => {
+  const [A, B, C] = ['a', 'b', 'c']
+  const abc = [{ id: A, name: 'א' }, { id: B, name: 'ב' }, { id: C, name: 'ג' }]
+  type Out = { chips: number; pay?: [string, string, number] }
+  /** Buy-ins and payments in shekels. A leaves (maybe twice), the rest are counted at the end. */
+  function night(buy: [string, number][], outs: Out[], end: Record<string, number>) {
+    const cashOuts = outs.map((o) => ({ player_id: A, chips: o.chips, pay_from: o.pay?.[0] ?? null, pay_to: o.pay?.[1] ?? null, pay_agorot: o.pay ? o.pay[2] * 100 : null }))
+    const counts = Object.entries(end).map(([player_id, chips]) => ({ player_id, chips }))
+    const results = computeResults(10, abc, buy.map(([playerId, s]) => ({ playerId, agorot: s * 100 })), chipsTaken(counts, cashOuts))
+    const paid = paymentsOf(cashOuts)
+    const transfers = minimizeTransfers(results, paid)
+    const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0)
+    expect(sum(results.map((r) => r.net))).toBe(0)
+    // After the earlier payments and the transfers, everyone has exactly their result.
+    for (const r of results) expect(outstanding(r.playerId, r.net, [...paid, ...transfers])).toBe(0)
+    return {
+      nets: abc.map((p) => results.find((r) => r.playerId === p.id)!.net / 100),
+      transfers: transfers.map((t) => `${t.from}>${t.to} ${t.amount / 100}`),
+    }
+  }
+  const lost: [string, number][] = [[A, 100], [B, 50], [C, 50]]
+  const won: [string, number][] = [[A, 50], [B, 50], [C, 100]]
+
+  it('losing, nothing paid', () => {
+    expect(night(lost, [{ chips: 300 }], { b: 900, c: 800 })).toEqual({ nets: [-70, 40, 30], transfers: ['a>b 40', 'a>c 30'] })
+  })
+  it('losing, paid in full', () => {
+    expect(night(lost, [{ chips: 300, pay: [A, B, 70] }], { b: 900, c: 800 })).toEqual({ nets: [-70, 40, 30], transfers: ['b>c 30'] })
+  })
+  it('losing, paid in part', () => {
+    expect(night(lost, [{ chips: 300, pay: [A, B, 25] }], { b: 900, c: 800 })).toEqual({ nets: [-70, 40, 30], transfers: ['a>b 15', 'a>c 30'] })
+  })
+  it('winning, nothing paid', () => {
+    expect(night(won, [{ chips: 1300 }], { b: 400, c: 300 })).toEqual({ nets: [80, -10, -70], transfers: ['c>a 70', 'b>a 10'] })
+  })
+  it('winning, received in part', () => {
+    expect(night(won, [{ chips: 1300, pay: [C, A, 30] }], { b: 400, c: 300 })).toEqual({ nets: [80, -10, -70], transfers: ['c>a 40', 'b>a 10'] })
+  })
+  it('paid someone who lost in the end', () => {
+    expect(night(lost, [{ chips: 300, pay: [A, B, 70] }], { b: 200, c: 1500 })).toEqual({ nets: [-70, -30, 100], transfers: ['b>c 100'] })
+  })
+  it('comes back: both rounds count, and an overpayment returns', () => {
+    expect(night([...lost, [A, 50]], [{ chips: 300, pay: [A, B, 70] }], { a: 900, b: 800, c: 500 })).toEqual({ nets: [-30, 30, 0], transfers: ['b>a 40'] })
+  })
+  it('comes back and leaves again', () => {
+    expect(night([...lost, [A, 50]], [{ chips: 300, pay: [A, B, 70] }, { chips: 900, pay: [B, A, 10] }], { b: 800, c: 500 })).toEqual({ nets: [-30, 30, 0], transfers: ['b>a 30'] })
+  })
+})

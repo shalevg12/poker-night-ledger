@@ -15,3 +15,8 @@ describe('money', () => {
   })
   it('formats chips', () => expect(formatChips(3500)).toBe('3,500'))
 })
+
+import { parseShekels } from '../../src/domain/money'
+describe('parseShekels', () => {
+  it.each([['30', 3000], ['30.5', 3050], ['30,05', 3005], ['0', 0], ['', null], ['.', null], ['3.123', null], ['-5', null]])('%s', (s, a) => expect(parseShekels(s)).toBe(a))
+})

@@ -17,6 +17,7 @@ const base = {
   night: { id: 'n1', group_id: 'g', name: 'ערב', ratio: 10, default_buyin_agorot: 5000, ends_at: null, status: 'counting', created_at: '' },
   players: [pl('shalev', 'שלו', 0), pl('dani', 'דני', 1), pl('avi', 'אבי', 2), pl('yossi', 'יוסי', 3), pl('ghost', 'רוח', 4)],
   buyIns: [bi('1', 'shalev', 10000), bi('2', 'dani', 10000), bi('3', 'avi', 10000), bi('4', 'yossi', 5000)],
+  cashOuts: [],
   counts: [cnt('shalev', 1300), cnt('yossi', 900), cnt('dani', 500), cnt('avi', 760)],
   isHost: true, bankAgorot: 35000, bankChips: 3500, loading: false, error: null,
 }
@@ -108,5 +109,15 @@ describe('Count', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /סגירת|חזרה/ })).toBeNull()
     expect(screen.getByText('1,300')).toBeInTheDocument()
+  })
+  it('leaves out whoever left, and says how much went with them', () => {
+    setup({
+      seats: base.seats.map((x) => (x.player_id === 'avi' ? { ...x, seat_index: null, left_at: 'x' } : x)),
+      cashOuts: [{ id: 'c', night_id: 'n1', player_id: 'avi', chips: 800, pay_from: null, pay_to: null, pay_agorot: null, created_at: '' }],
+      counts: base.counts.filter((c) => c.player_id !== 'avi'), bankChips: 2700, bankAgorot: 27000,
+    })
+    expect(screen.queryByLabelText('ז׳יטונים של אבי')).toBeNull()
+    expect(screen.getByText(/עוד 800 ז׳יטונים יצאו עם/)).toHaveTextContent('אבי')
+    expect(screen.getByRole('button', { name: 'סגירת הערב' })).toBeEnabled()
   })
 })

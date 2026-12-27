@@ -12,12 +12,12 @@ export function Field({ label, help, error, ...input }: { label: string; help?: 
   )
 }
 
-export function Options({ label, children }: { label: string; children: ReactNode }) {
+export function Options({ label, wrap, children }: { label: string; wrap?: boolean; children: ReactNode }) {
   const id = useId()
   return (
     <div className="field" role="group" aria-labelledby={id}>
       <div id={id} className="field-label">{label}</div>
-      <div className="options">{children}</div>
+      <div className={wrap ? 'options wrap' : 'options'}>{children}</div>
     </div>
   )
 }

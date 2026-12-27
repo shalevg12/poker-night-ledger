@@ -6,7 +6,7 @@ vi.mock('../../src/data/useNight', () => ({ useNight: vi.fn() }))
 vi.mock('../../src/data/api', () => ({
   addBuyIn: vi.fn(), setNightStatus: vi.fn(), seatPlayer: vi.fn(), seatSelf: vi.fn(), selfBuyIn: vi.fn(), undoBuyIn: vi.fn(),
   removePlayerFromNight: vi.fn(), renamePlayer: vi.fn(), renameNight: vi.fn(), updateNightSettings: vi.fn(),
-  inviteUrl: vi.fn(), loadNight: vi.fn(), loadActiveNights: vi.fn(), deleteNight: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(),
+  inviteUrl: vi.fn(), loadNight: vi.fn(), loadActiveNights: vi.fn(), deleteNight: vi.fn(), leaveSelf: vi.fn(), standUpPlayer: vi.fn(), cancelLeave: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(),
 }))
 import * as api from '../../src/data/api'
 import { forgetActiveTables } from '../../src/data/activeTables'
@@ -26,7 +26,7 @@ const base = {
   players: [pl('shalev', 'שלו', 0), pl('dani', 'דני', 1), pl('avi', 'אבי', 2), pl('yossi', 'יוסי', 3)],
   seats: [seat('yossi', 4), seat('shalev', 0), seat('dani', 1), seat('avi', 3)],
   buyIns: [bi('1', 'shalev', 10000), bi('2', 'dani', 10000), bi('3', 'avi', 10000), bi('4', 'yossi', 5000), bi('5', 'yossi', 2000, '2026-12-21T20:00:00Z')],
-  counts: [], isHost: true, bankAgorot: 37000, bankChips: 3700, lastBuyIn: undefined, loading: false, error: null, offline: false, reload,
+  counts: [], cashOuts: [] as unknown[], isHost: true, bankAgorot: 37000, bankChips: 3700, lastBuyIn: undefined, loading: false, error: null, offline: false, reload,
 }
 
 const LeaderboardStub = () => <div>leaderboard from {(useLocation().state as { from?: string } | null)?.from}</div>
@@ -68,7 +68,7 @@ describe('LiveTable, everyone', () => {
   it('shows the pot', () => {
     setup()
     expect(screen.getByTestId('bank')).toHaveTextContent('₪370')
-    expect(screen.getByText(/3,700 ז׳יטונים בקופה/)).toBeInTheDocument()
+    expect(screen.getByText(/3,700 ז׳יטונים על השולחן/)).toBeInTheDocument()
   })
   it('reads הזמן נגמר after ends_at', () => {
     setup({ night: { ...night, ends_at: new Date(Date.now() - 60000).toISOString() } })
@@ -80,7 +80,7 @@ describe('LiveTable, everyone', () => {
   })
   it('announces a buy-in', () => {
     setup({ lastBuyIn: { id: '2', playerId: 'yossi', agorot: 5000, at: '' } })
-    expect(screen.getByRole('status')).toHaveTextContent('יוסי: עוד ₪50 בקופה')
+    expect(screen.getByRole('status')).toHaveTextContent('יוסי: עוד ₪50')
   })
   it('details list everyone, including a player without a seat', () => {
     setup({ players: [...base.players, pl('ron', 'רון', 9)], seats: [...base.seats, seat('ron', null)] })
@@ -161,11 +161,11 @@ describe('LiveTable, admin', () => {
   it('asks before removing, and cancel goes back to the player', async () => {
     setup()
     click(/^יוסי,/)
-    click('הסרה')
-    expect(screen.getByRole('dialog')).toHaveTextContent('2 כניסות (₪70) יימחקו מהקופה')
+    click('הסרה (טעות)')
+    expect(screen.getByRole('dialog')).toHaveTextContent('2 כניסות (₪70) יימחקו, כאילו לא ישב בשולחן')
     click('ביטול')
     expect(api.removePlayerFromNight).not.toHaveBeenCalled()
-    click('הסרה')
+    click('הסרה (טעות)')
     click('הסרה ומחיקה')
     await waitFor(() => expect(api.removePlayerFromNight).toHaveBeenCalledWith('n1', 'yossi'))
   })
@@ -340,7 +340,12 @@ describe('LiveTable, guest', () => {
     setup(guest, '/n/n1?i=code')
     expect(plusSeats()).toHaveLength(0)
     click(/עוד ₪50 לדני/)
+    expect(dialog().getByRole('heading')).toHaveTextContent('להוסיף כניסה של ₪50?')
+    expect(screen.getByRole('dialog')).toHaveTextContent('סך הכול הכניסות שלך יהיו ₪150')
+    expect(api.selfBuyIn).not.toHaveBeenCalled()
+    click('כן, להוסיף')
     await waitFor(() => expect(api.selfBuyIn).toHaveBeenCalledWith('n1'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     click(/^יוסי,/)
     expect(dialog().getByText('ליל האסים')).toBeInTheDocument()
     expect(api.addBuyIn).not.toHaveBeenCalled()
@@ -350,6 +355,7 @@ describe('LiveTable, guest', () => {
     vi.mocked(api.selfBuyIn).mockRejectedValue(new Error('forbidden'))
     setup(guest, '/n/n1?i=code')
     click(/עוד ₪50 לדני/)
+    click('כן, להוסיף')
     expect(await screen.findByText('בחרו כיסא פנוי')).toBeInTheDocument()
     expect(participantSeat.get('n1')).toBeNull()
   })
@@ -357,5 +363,108 @@ describe('LiveTable, guest', () => {
     const players = Array.from({ length: 9 }, (_, i) => pl(`p${i}`, `ש${i}`, i))
     setup({ ...guest, players, seats: players.map((p, i) => seat(p.id, i)), buyIns: [] }, '/n/n1?i=code')
     expect(screen.getByText('השולחן מלא')).toBeInTheDocument()
+  })
+})
+
+describe('LiveTable, leaving', () => {
+  const guest = { isHost: false }
+  const out = (over = {}) => ({ id: 'c1', night_id: 'n1', player_id: 'dani', chips: 300, pay_from: null, pay_to: null, pay_agorot: null, created_at: '2026-12-21T20:40:00Z', ...over })
+  const daniLeft = { seats: base.seats.map((x) => (x.player_id === 'dani' ? { ...x, seat_index: null, left_at: '2026-12-21T20:40:00Z' } : x)), cashOuts: [out()], bankAgorot: 34000, bankChips: 3400 }
+  const asDani = (over = {}) => { participantSeat.set('n1', { playerId: 'dani', token: 't' }); setup({ ...guest, ...over }, '/n/n1?i=code') }
+
+  it('a loss, settled at the end by default', async () => {
+    asDani()
+    click('לקום')
+    type('כמה ז׳יטונים יש לך?', '300')
+    expect(dialog().getByRole('status')).toHaveTextContent('הפסד ₪70')
+    click('המשך')
+    expect(screen.getByRole('button', { name: 'לא, נתחשבן בסוף הערב' })).toHaveAttribute('aria-pressed', 'true')
+    click('לקום מהשולחן')
+    await waitFor(() => expect(api.leaveSelf).toHaveBeenCalledWith('n1', 300, null))
+    expect(await screen.findByText(/קמת מהשולחן/)).toHaveTextContent('הפסד ₪70')
+  })
+  it('a loss, partly paid by Bit', async () => {
+    asDani()
+    click('לקום')
+    type('כמה ז׳יטונים יש לך?', '300')
+    click('המשך')
+    click('העברתי בביט ל...')
+    expect(screen.getByRole('button', { name: 'לקום מהשולחן' })).toBeDisabled()
+    expect(dialog().queryByRole('button', { name: 'דני' })).toBeNull()
+    click('שלו')
+    type('כמה? (₪)', '70.5')
+    expect(screen.getByRole('button', { name: 'לקום מהשולחן' })).toBeDisabled()
+    type('כמה? (₪)', '30.5')
+    click('לקום מהשולחן')
+    await waitFor(() => expect(api.leaveSelf).toHaveBeenCalledWith('n1', 300, { from: 'dani', to: 'shalev', amount: 3050 }))
+  })
+  it('the admin gets a winner up, who already received the money', async () => {
+    setup()
+    click(/^דני,/)
+    click('להקים מהשולחן')
+    type('כמה ז׳יטונים יש לשחקן?', '1800')
+    expect(dialog().getByRole('status')).toHaveTextContent('רווח ₪80')
+    click('המשך')
+    click('השחקן קיבל בביט מ...')
+    click('יוסי')
+    click('להקים מהשולחן')
+    await waitFor(() => expect(api.standUpPlayer).toHaveBeenCalledWith('n1', 'dani', 1800, { from: 'yossi', to: 'dani', amount: 8000 }))
+    expect(api.leaveSelf).not.toHaveBeenCalled()
+  })
+  it('skips the payment step when even, and refuses more chips than the table has', async () => {
+    asDani()
+    click('לקום')
+    type('כמה ז׳יטונים יש לך?', '3701')
+    expect(screen.getByRole('alert')).toHaveTextContent('יש על השולחן רק 3,700 ז׳יטונים')
+    expect(screen.getByRole('button', { name: 'המשך' })).toBeDisabled()
+    type('כמה ז׳יטונים יש לך?', '1000')
+    click('לקום מהשולחן')
+    await waitFor(() => expect(api.leaveSelf).toHaveBeenCalledWith('n1', 1000, null))
+  })
+  it('back from the payment step keeps the chips', async () => {
+    asDani()
+    click('לקום')
+    type('כמה ז׳יטונים יש לך?', '300')
+    click('המשך')
+    click('סגירה')
+    expect(await screen.findByLabelText('כמה ז׳יטונים יש לך?')).toHaveValue('300')
+    expect(screen.getByRole('dialog').parentElement).not.toHaveClass('closing')
+  })
+  it('whoever left sees their result and comes back with a new buy-in', async () => {
+    asDani(daniLeft)
+    expect(screen.getByText(/קמת מהשולחן/)).toHaveTextContent('הפסד ₪70')
+    expect(screen.queryByRole('button', { name: 'לקום' })).toBeNull()
+    click(/כיסא 7 פנוי/)
+    click('כניסה חדשה של ₪50')
+    await waitFor(() => expect(api.seatSelf).toHaveBeenCalledWith('n1', 'code', 6, 'דני'))
+  })
+  it('details list who left, and only the admin can cancel it', async () => {
+    setup({ ...daniLeft, cashOuts: [out({ pay_from: 'dani', pay_to: 'shalev', pay_agorot: 4000 })] })
+    click(/פרטי השולחן/)
+    const row = within(dialog().getByRole('list', { name: 'קמו מהשולחן' })).getByRole('listitem')
+    expect(row).toHaveTextContent('הפסד ₪70')
+    expect(row).toHaveTextContent('שולם בביט לשלו: ₪40')
+    expect(within(dialog().getByRole('list', { name: 'משתתפים' })).getAllByRole('listitem')).toHaveLength(3)
+    click('ביטול הקימה של דני')
+    click('ביטול הקימה')
+    await waitFor(() => expect(api.cancelLeave).toHaveBeenCalledWith('n1', 'c1'))
+  })
+  it('a guest sees who left without a cancel button', () => {
+    setup({ ...guest, ...daniLeft })
+    click(/פרטי השולחן/)
+    expect(dialog().getByText('קמו מהשולחן')).toBeInTheDocument()
+    expect(dialog().queryByRole('button', { name: /ביטול/ })).toBeNull()
+  })
+  it('no removing whoever received a payment, and no new ratio', () => {
+    setup({ ...daniLeft, cashOuts: [out({ pay_from: 'dani', pay_to: 'shalev', pay_agorot: 4000 })] })
+    click(/^שלו,/)
+    expect(dialog().queryByRole('button', { name: /הסרה/ })).toBeNull()
+    expect(dialog().getByRole('button', { name: 'להקים מהשולחן' })).toBeEnabled()
+  })
+  it('locks the ratio once someone left', () => {
+    setup(daniLeft)
+    click('הגדרות השולחן')
+    expect(dialog().queryByRole('button', { name: '20' })).toBeNull()
+    expect(dialog().getByText('אי אפשר לשנות אחרי שמישהו קם מהשולחן')).toBeInTheDocument()
   })
 })

@@ -11,6 +11,12 @@ export function chipsToAgorot(chips: Chips, ratio: number): Agorot {
   return (chips * 100) / ratio
 }
 
+/** "30", "30.5" or "30,50" in shekels; null for anything else. */
+export function parseShekels(s: string): Agorot | null {
+  const m = /^(\d{1,6})(?:[.,](\d{1,2}))?$/.exec(s.trim())
+  return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null
+}
+
 const MINUS = '\u2212'
 
 /** The ₪ comes first and the sign before it: ₪50, +₪80, −₪25. In Hebrew text show it through <Money>, which keeps that order. */

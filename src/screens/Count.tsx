@@ -20,7 +20,7 @@ import { OfflineScene } from './LiveTable'
 export function Count() {
   const { nightId = '' } = useParams()
   const nav = useNavigate()
-  const { night, players, seats, buyIns, counts, isHost, bankChips, loading, error, offline, reload } = useNight(nightId)
+  const { night, players, seats, buyIns, counts, cashOuts, isHost, bankChips, loading, error, offline, reload } = useNight(nightId)
   const [values, setValues] = useState<Record<string, string>>({})
   const [focused, setFocused] = useState<string | null>(null)
   const [err, setErr] = useState('')
@@ -67,8 +67,8 @@ export function Count() {
   const ratio = night.ratio
   // The admin sees what they typed; everyone else sees the live counts.
   const valueOf = (id: string) => (isHost ? values[id] ?? '' : String(counts.find((c) => c.player_id === id)?.chips ?? ''))
-  // Only players who bought in (or already have chips) take part in the count.
-  const rows = peopleOf({ players, seats, buyIns }).filter((p) => p.buyIns.length > 0 || valueOf(p.player.id) !== '')
+  // Only players at the table who bought in (or already have chips) take part in the count.
+  const rows = peopleOf({ players, seats, buyIns }).filter((p) => !p.seat.left_at).filter((p) => p.buyIns.length > 0 || valueOf(p.player.id) !== '')
   const record: Record<string, number | null> = {}
   for (const { player } of rows) record[player.id] = valueOf(player.id) === '' ? null : Number(valueOf(player.id))
   const st = countStatus(bankChips, record)
@@ -138,6 +138,9 @@ export function Count() {
     : missing.length === 0 ? `${difference}. ספרו שוב לפני שסוגרים`
     : isHost && difference ? `${waiting}. ${difference}`
     : waiting
+  const gone = cashOuts.filter((c) => c.chips > 0)
+  const goneIds = [...new Set(gone.map((c) => c.player_id))]
+  const goneChips = formatChips(gone.reduce((t, c) => t + c.chips, 0))
   const pct = st.expected > 0 ? Math.min(100, (st.counted / st.expected) * 100) : st.balanced ? 100 : 0
 
   return (
@@ -160,6 +163,11 @@ export function Count() {
         </div>
         <div className="progress"><div className={color} style={{ width: `${pct}%` }} /></div>
         <div className={`small strong ${st.balanced ? 'win' : ''}`} role="status">{message}</div>
+        {goneIds.length > 0 && (
+          <div className="small muted">
+            {goneIds.length === 1 ? <>עוד {goneChips} ז׳יטונים יצאו עם <bdi>{players.find((p) => p.id === goneIds[0])?.name}</bdi></> : <>עוד {goneChips} ז׳יטונים יצאו עם {goneIds.length} שחקנים שקמו</>}
+          </div>
+        )}
       </section>
 
       <ul className="count-rows">
