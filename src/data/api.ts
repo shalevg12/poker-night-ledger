@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { hostToken } from './hostToken'
+import { participantSeat } from './participantSeat'
 import type { Agorot, Chips } from '../domain/types'
 
 export type Group = { id: string; name: string }
@@ -17,7 +18,9 @@ export type Night = {
 }
 export type BuyIn = { id: string; night_id: string; player_id: string; agorot: Agorot; created_at: string }
 export type Count = { night_id: string; player_id: string; chips: Chips }
-export type NightData = { night: Night; players: Player[]; buyIns: BuyIn[]; counts: Count[] }
+/** seat_index is 0-8; null for players beyond the 9th in a night created with a longer list. */
+export type Seat = { player_id: string; seat_index: number | null; joined_at: string }
+export type NightData = { night: Night; players: Player[]; seats: Seat[]; buyIns: BuyIn[]; counts: Count[] }
 
 async function rpc<T = void>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase().rpc(fn, args)
@@ -91,18 +94,86 @@ export async function setNightStatus(nightId: string, status: NightStatus): Prom
   await rpc('set_night_status', { p_host_token: token, p_night_id: nightId, p_status: status })
 }
 
+/** Admin: seat someone and record the default buy-in. Returns the player id. */
+export async function seatPlayer(nightId: string, seatIndex: number, name: string): Promise<string> {
+  const token = tokenFor(await groupOfNight(nightId))
+  return rpc<string>('seat_player', { p_host_token: token, p_night_id: nightId, p_seat_index: seatIndex, p_name: name })
+}
+
+export async function renameNight(nightId: string, name: string): Promise<void> {
+  const token = tokenFor(await groupOfNight(nightId))
+  await rpc('rename_night', { p_host_token: token, p_night_id: nightId, p_name: name })
+}
+
+export async function updateNightSettings(
+  nightId: string,
+  s: { ratio: number; defaultBuyinAgorot: Agorot; endsAt: Date | null },
+): Promise<void> {
+  const token = tokenFor(await groupOfNight(nightId))
+  await rpc('update_night_settings', {
+    p_host_token: token,
+    p_night_id: nightId,
+    p_ratio: s.ratio,
+    p_default_buyin_agorot: s.defaultBuyinAgorot,
+    p_ends_at: s.endsAt?.toISOString() ?? null,
+  })
+}
+
+/** Admin correction: also deletes the player's buy-ins and count for this night. */
+export async function removePlayerFromNight(nightId: string, playerId: string): Promise<void> {
+  const token = tokenFor(await groupOfNight(nightId))
+  await rpc('remove_player_from_night', { p_host_token: token, p_night_id: nightId, p_player_id: playerId })
+}
+
+export async function renamePlayer(groupId: string, playerId: string, name: string): Promise<void> {
+  await rpc('rename_player', { p_host_token: tokenFor(groupId), p_player_id: playerId, p_name: name })
+}
+
+export async function undoBuyIn(nightId: string, buyInId: string): Promise<void> {
+  const token = tokenFor(await groupOfNight(nightId))
+  await rpc('undo_buy_in', { p_host_token: token, p_buy_in_id: buyInId })
+}
+
+/** Admin: the link friends open to join. Carries the invite code, never the host token. */
+export async function inviteUrl(nightId: string, origin: string = window.location.origin): Promise<string> {
+  const token = tokenFor(await groupOfNight(nightId))
+  const code = await rpc<string>('get_invite_code', { p_host_token: token, p_night_id: nightId })
+  return `${origin}/n/${nightId}?i=${encodeURIComponent(code)}`
+}
+
+/** Participant: sit down using the invite code from the link. This phone then owns the seat. */
+export async function seatSelf(nightId: string, inviteCode: string, seatIndex: number, name: string): Promise<string> {
+  const rows = await rpc<{ player_id: string; participant_token: string }[]>('seat_self', {
+    p_invite_code: inviteCode,
+    p_night_id: nightId,
+    p_seat_index: seatIndex,
+    p_name: name,
+  })
+  const r = rows[0]
+  participantSeat.set(nightId, { playerId: r.player_id, token: r.participant_token })
+  return r.player_id
+}
+
+/** Participant: re-buy for their own seat, at the night's default amount. */
+export async function selfBuyIn(nightId: string): Promise<void> {
+  const seat = participantSeat.get(nightId)
+  if (!seat) throw new Error('forbidden')
+  await rpc('self_buy_in', { p_participant_token: seat.token, p_night_id: nightId })
+}
+
 export async function loadNight(nightId: string): Promise<NightData> {
   const sb = supabase()
   const { data: night, error } = await sb.from('nights').select('*').eq('id', nightId).single()
   if (error) throw new Error(error.message)
   const [np, bi, co] = await Promise.all([
-    sb.from('night_players').select('player_id').eq('night_id', nightId),
+    sb.from('night_players').select('player_id,seat_index,joined_at').eq('night_id', nightId),
     sb.from('buy_ins').select('*').eq('night_id', nightId).order('created_at'),
     sb.from('counts').select('*').eq('night_id', nightId),
   ])
-  const ids = (np.data ?? []).map((r) => r.player_id)
+  const seats: Seat[] = np.data ?? []
+  const ids = seats.map((r) => r.player_id)
   const pl = await sb.from('players').select('*').in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']).order('color_index')
-  return { night, players: pl.data ?? [], buyIns: bi.data ?? [], counts: co.data ?? [] }
+  return { night, players: pl.data ?? [], seats, buyIns: bi.data ?? [], counts: co.data ?? [] }
 }
 
 export async function loadGroup(groupId: string): Promise<{ group: Group; players: Player[]; nights: Night[] }> {
