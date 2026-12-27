@@ -1,8 +1,11 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 vi.mock('../../src/data/useNight', () => ({ useNight: vi.fn() }))
+vi.mock('../../src/data/api', () => ({ createGroup: vi.fn(), createNight: vi.fn().mockResolvedValue('n2') }))
+import { createNight } from '../../src/data/api'
+import { hostToken } from '../../src/data/hostToken'
 import { useNight } from '../../src/data/useNight'
 import { Settlement } from '../../src/screens/Settlement'
 
@@ -22,6 +25,7 @@ function setup(over: Record<string, unknown> = {}) {
     <MemoryRouter initialEntries={['/n/n1/settle']}>
       <Routes>
         <Route path="/n/:nightId/settle" element={<Settlement />} />
+        <Route path="/g/g/leaderboard" element={<div>leaderboard</div>} />
         <Route path="*" element={<div>other</div>} />
       </Routes>
     </MemoryRouter>,
@@ -29,27 +33,46 @@ function setup(over: Record<string, unknown> = {}) {
 }
 
 describe('Settlement', () => {
+  beforeEach(() => localStorage.clear())
+
   it('shows winner and exactly 3 transfers', () => {
     setup()
-    expect(screen.getByText('יוסי לוקח את הערב')).toBeInTheDocument()
-    expect(screen.getAllByText('+40 ₪').length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: 'המקום הראשון: יוסי' })).toBeInTheDocument()
+    expect(screen.getAllByText('+₪40').length).toBeGreaterThan(0)
     expect(screen.getAllByTestId('transfer')).toHaveLength(3)
   })
   it('whatsapp link carries the encoded share text', () => {
     setup()
-    const href = screen.getByRole('link', { name: /שתף בוואטסאפ/ }).getAttribute('href')!
+    const href = screen.getByRole('link', { name: /שיתוף בוואטסאפ/ }).getAttribute('href')!
     expect(href.startsWith('https://wa.me/?text=')).toBe(true)
-    expect(decodeURIComponent(href.split('text=')[1])).toContain('דני ← יוסי 40 ₪')
+    expect(decodeURIComponent(href.split('text=')[1])).toContain('דני ← יוסי ₪40')
   })
   it('shows both names on a tie for first', () => {
     setup({
       buyIns: [bi('1', 'shalev', 10000), bi('2', 'dani', 10000), bi('3', 'avi', 10000), bi('4', 'yossi', 10000)],
       counts: [cnt('shalev', 1300), cnt('yossi', 1300), cnt('avi', 700), cnt('dani', 700)],
     })
-    expect(screen.getByText('יוסי ושלו לוקחים את הערב')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'המקום הראשון: יוסי ושלו' })).toBeInTheDocument()
   })
   it('has no edit controls for viewers', () => {
     setup()
     expect(screen.queryByRole('button', { name: /כניסה|ספירה/ })).toBeNull()
+  })
+  it('says so when everyone is even', () => {
+    setup({ counts: [cnt('shalev', 1000), cnt('dani', 1000), cnt('avi', 1000), cnt('yossi', 500)] })
+    expect(screen.getByText('ערב מאוזן')).toBeInTheDocument()
+    expect(screen.queryByTestId('transfer')).toBeNull()
+  })
+  it('opens the next table in the same group', async () => {
+    hostToken.set('g', 'tok')
+    setup({ isHost: true })
+    fireEvent.click(screen.getByRole('button', { name: 'שולחן חדש' }))
+    expect(await screen.findByText('other')).toBeInTheDocument()
+    expect(createNight).toHaveBeenCalledWith(expect.objectContaining({ groupId: 'g' }))
+  })
+  it.each([['a winner', {}], ['everyone even', { counts: [cnt('shalev', 1000), cnt('dani', 1000), cnt('avi', 1000), cnt('yossi', 500)] }]])('leads to the leaderboard with %s', (_, over) => {
+    setup(over)
+    fireEvent.click(screen.getByRole('button', { name: 'טבלת הדירוג' }))
+    expect(screen.getByText('leaderboard')).toBeInTheDocument()
   })
 })

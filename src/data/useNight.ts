@@ -1,71 +1,158 @@
-import { useEffect, useMemo, useState } from 'react'
-import { loadNight, type BuyIn, type Count, type Night, type Player } from './api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { loadNight, type BuyIn, type Count, type Night, type NightData, type Player } from './api'
 import { supabase } from './supabase'
 import { hostToken } from './hostToken'
 import type { Agorot, Chips } from '../domain/types'
 
-export type LastBuyIn = { playerId: string; agorot: Agorot; at: string }
+export type LastBuyIn = { id: string; playerId: string; agorot: Agorot; at: string }
+type State = Omit<NightData, 'night'> & { night: Night | null; lastBuyIn?: LastBuyIn }
+type Change = (s: State) => State
+type RowEvent = { eventType: string; new: unknown; old?: unknown }
 
-type State = { night: Night | null; players: Player[]; buyIns: BuyIn[]; counts: Count[]; lastBuyIn?: LastBuyIn }
+const EMPTY: State = { night: null, players: [], seats: [], buyIns: [], counts: [] }
+/** How often to re-read while live updates are down. */
+const POLL_MS = 10_000
 
 export function useNight(nightId: string) {
-  const [s, setS] = useState<State>({ night: null, players: [], buyIns: [], counts: [] })
+  const [s, setS] = useState<State>(EMPTY)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<Error | null>(null)
+  const [offline, setOffline] = useState(false)
+  const alive = useRef(true)
+  const lastLoad = useRef(0)
+  // Live changes in arrival order. Those that arrive during a load are replayed on top of its result.
+  const changes = useRef<Change[]>([])
+
+  const apply = useCallback((change: Change) => {
+    changes.current.push(change)
+    setS((prev) => withLastBuyIn(prev, change(prev)))
+  }, [])
+
+  const latest = useRef<Promise<void>>(Promise.resolve())
+  const read = useCallback(async (): Promise<void> => {
+    const load = ++lastLoad.current
+    const from = changes.current.length
+    try {
+      const d = await loadNight(nightId)
+      if (!alive.current) return
+      if (load !== lastLoad.current) return latest.current // a newer read is on its way
+      const missed = changes.current.slice(from)
+      changes.current = []
+      setS((prev) => withLastBuyIn(prev, missed.reduce((acc, c) => c(acc), { ...d, seats: d.seats ?? [] } as State)))
+      setError(null)
+      setOffline(false)
+    } catch (e) {
+      if (!alive.current) return
+      if (load !== lastLoad.current) return latest.current
+      if ((e as Error).message === 'not_found') setError(e as Error)
+      else setOffline(true)
+    }
+    setLoading(false)
+  }, [nightId])
+  /** Resolves once the screen shows data at least as new as this call, or the read failed. */
+  const reload = useCallback(() => (latest.current = read()), [read])
 
   useEffect(() => {
-    let alive = true
+    alive.current = true
+    changes.current = []
+    setS(EMPTY)
     setLoading(true)
-    loadNight(nightId)
-      .then((d) => {
-        if (!alive) return
-        setS((prev) => ({
-          ...prev,
-          night: d.night,
-          players: d.players,
-          // keep any realtime rows that arrived while loading
-          buyIns: [...d.buyIns, ...prev.buyIns.filter((b) => !d.buyIns.some((x) => x.id === b.id))],
-          counts: d.counts,
-        }))
-        setLoading(false)
-      })
-      .catch((e: Error) => {
-        if (!alive) return
-        setError(e)
-        setLoading(false)
-      })
+    setError(null)
+    void reload()
 
+    const onBuyIn = (p: RowEvent) => {
+      if (p.eventType === 'DELETE') {
+        const { id } = p.old as BuyIn
+        apply((prev) => ({ ...prev, buyIns: prev.buyIns.filter((b) => b.id !== id) }))
+      } else if (p.eventType === 'INSERT') {
+        const row = p.new as BuyIn
+        apply((prev) => (prev.buyIns.some((b) => b.id === row.id) ? prev : { ...prev, buyIns: [...prev.buyIns, row] }))
+      }
+    }
+    const onCount = (p: RowEvent) => {
+      const row = (p.eventType === 'DELETE' ? p.old : p.new) as Count
+      if (row.night_id !== nightId) return
+      apply((prev) => {
+        const rest = prev.counts.filter((c) => c.player_id !== row.player_id)
+        return { ...prev, counts: p.eventType === 'DELETE' ? rest : [...rest, row] }
+      })
+    }
+    const onSeat = (p: RowEvent) => {
+      if (p.eventType !== 'DELETE') {
+        void reload() // the row has no name; read it together with the player
+        return
+      }
+      const row = p.old as { night_id: string; player_id: string }
+      if (row.night_id !== nightId) return
+      apply((prev) => ({
+        ...prev,
+        seats: prev.seats.filter((x) => x.player_id !== row.player_id),
+        players: prev.players.filter((x) => x.id !== row.player_id),
+      }))
+    }
+    const onNight = (p: RowEvent) => apply((prev) => ({ ...prev, night: p.new as Night }))
+
+    let live = false
+    let wasLive = false
     const sb = supabase()
     const filter = `night_id=eq.${nightId}`
-    const ch = sb
-      .channel(`night:${nightId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'buy_ins', filter }, (p: { eventType: string; new: unknown }) => {
-        if (p.eventType !== 'INSERT') return
-        const row = p.new as BuyIn
-        setS((prev) =>
-          prev.buyIns.some((b) => b.id === row.id)
-            ? prev
-            : { ...prev, buyIns: [...prev.buyIns, row], lastBuyIn: { playerId: row.player_id, agorot: row.agorot, at: row.created_at } },
-        )
+    const ch = sb.channel(`night:${nightId}`)
+    // DELETE events can't be filtered and carry only the primary key.
+    for (const [table, handler] of [['buy_ins', onBuyIn], ['counts', onCount], ['night_players', onSeat]] as const) {
+      ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table, filter }, handler)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table, filter }, handler)
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table }, handler)
+    }
+    ch.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'nights', filter: `id=eq.${nightId}` }, onNight)
+      .subscribe((status: string) => {
+        live = status === 'SUBSCRIBED'
+        if (live && wasLive) void reload() // reconnected: catch up on what was missed
+        wasLive ||= live
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'counts', filter }, (p: { eventType: string; new: unknown }) => {
-        const row = p.new as Count
-        setS((prev) => ({ ...prev, counts: [...prev.counts.filter((c) => c.player_id !== row.player_id), row] }))
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'nights', filter: `id=eq.${nightId}` }, (p: { eventType: string; new: unknown }) => {
-        setS((prev) => ({ ...prev, night: p.new as Night }))
-      })
-      .subscribe()
+
+    const poll = setInterval(() => { if (!live && !document.hidden) void reload() }, POLL_MS)
+    const wake = () => { if (!document.hidden) void reload() }
+    const lost = () => setOffline(true)
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('online', wake)
+    window.addEventListener('offline', lost)
 
     return () => {
-      alive = false
+      alive.current = false
+      clearInterval(poll)
+      document.removeEventListener('visibilitychange', wake)
+      window.removeEventListener('online', wake)
+      window.removeEventListener('offline', lost)
       void sb.removeChannel(ch)
     }
-  }, [nightId])
+  }, [nightId, reload, apply])
+
+  // Renames. `players` has no night_id, so this waits until the group is known.
+  const groupId = s.night?.group_id
+  useEffect(() => {
+    if (!groupId) return
+    const sb = supabase()
+    const ch = sb
+      .channel(`players:${nightId}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'players', filter: `group_id=eq.${groupId}` }, (p: RowEvent) => {
+        const row = p.new as Player
+        apply((prev) => ({ ...prev, players: prev.players.map((x) => (x.id === row.id ? row : x)) }))
+      })
+      .subscribe()
+    return () => { void sb.removeChannel(ch) }
+  }, [groupId, nightId, apply])
 
   const bankAgorot = useMemo(() => s.buyIns.reduce((t, b) => t + b.agorot, 0), [s.buyIns])
   const bankChips: Chips = s.night ? (bankAgorot * s.night.ratio) / 100 : 0
   const isHost = !!s.night && !!hostToken.get(s.night.group_id)
 
-  return { night: s.night, players: s.players, buyIns: s.buyIns, counts: s.counts, isHost, bankAgorot, bankChips, lastBuyIn: s.lastBuyIn, loading, error }
+  return { ...s, isHost, bankAgorot, bankChips, loading, error, offline, reload }
+}
+
+/** Marks the newest buy-in that wasn't on screen before. The first load marks nothing. */
+function withLastBuyIn(prev: State, next: State): State {
+  if (!prev.night) return { ...next, lastBuyIn: undefined }
+  const known = new Set(prev.buyIns.map((b) => b.id))
+  const b = next.buyIns.filter((x) => !known.has(x.id)).at(-1)
+  return { ...next, lastBuyIn: b ? { id: b.id, playerId: b.player_id, agorot: b.agorot, at: b.created_at } : prev.lastBuyIn }
 }

@@ -1,64 +1,300 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 vi.mock('../../src/data/useNight', () => ({ useNight: vi.fn() }))
-vi.mock('../../src/data/api', () => ({ addBuyIn: vi.fn().mockResolvedValue(undefined), setNightStatus: vi.fn().mockResolvedValue(undefined) }))
+vi.mock('../../src/data/api', () => ({
+  addBuyIn: vi.fn(), setNightStatus: vi.fn(), seatPlayer: vi.fn(), seatSelf: vi.fn(), selfBuyIn: vi.fn(), undoBuyIn: vi.fn(),
+  removePlayerFromNight: vi.fn(), renamePlayer: vi.fn(), renameNight: vi.fn(), updateNightSettings: vi.fn(),
+  inviteUrl: vi.fn(), loadNight: vi.fn(), loadNights: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(), loadGroup: vi.fn(),
+}))
+import * as api from '../../src/data/api'
+import { hostToken, recoveryCode } from '../../src/data/hostToken'
+import { participantSeat } from '../../src/data/participantSeat'
+import { myTables } from '../../src/data/tables'
 import { useNight } from '../../src/data/useNight'
-import { addBuyIn } from '../../src/data/api'
 import { LiveTable } from '../../src/screens/LiveTable'
 
 const pl = (id: string, name: string, i: number) => ({ id, group_id: 'g', name, color_index: i })
+const bi = (id: string, player_id: string, agorot: number, created_at = '2026-12-21T19:00:00Z') => ({ id, night_id: 'n1', player_id, agorot, created_at })
+const seat = (player_id: string, seat_index: number | null) => ({ player_id, seat_index, joined_at: '2026-12-21T18:30:00Z' })
+const night = { id: 'n1', group_id: 'g', name: 'ליל האסים', ratio: 10, default_buyin_agorot: 5000, ends_at: null as string | null, status: 'open', created_at: '2026-12-21T18:00:00Z' }
+const reload = vi.fn()
 const base = {
-  night: { id: 'n1', group_id: 'g', name: 'ערב חמישי', ratio: 10, default_buyin_agorot: 5000, ends_at: new Date(Date.now() + 72 * 60000).toISOString(), status: 'open', created_at: '' },
+  night,
   players: [pl('shalev', 'שלו', 0), pl('dani', 'דני', 1), pl('avi', 'אבי', 2), pl('yossi', 'יוסי', 3)],
-  buyIns: [
-    { id: '1', night_id: 'n1', player_id: 'shalev', agorot: 10000, created_at: '' },
-    { id: '2', night_id: 'n1', player_id: 'dani', agorot: 10000, created_at: '' },
-    { id: '3', night_id: 'n1', player_id: 'avi', agorot: 10000, created_at: '' },
-    { id: '4', night_id: 'n1', player_id: 'yossi', agorot: 5000, created_at: '' },
-  ],
-  counts: [], isHost: true, bankAgorot: 35000, bankChips: 3500, lastBuyIn: undefined, loading: false, error: null,
+  seats: [seat('yossi', 4), seat('shalev', 0), seat('dani', 1), seat('avi', 3)],
+  buyIns: [bi('1', 'shalev', 10000), bi('2', 'dani', 10000), bi('3', 'avi', 10000), bi('4', 'yossi', 5000), bi('5', 'yossi', 2000, '2026-12-21T20:00:00Z')],
+  counts: [], isHost: true, bankAgorot: 37000, bankChips: 3700, lastBuyIn: undefined, loading: false, error: null, offline: false, reload,
 }
 
-function setup(over: Record<string, unknown> = {}) {
+function setup(over: Record<string, unknown> = {}, url = '/n/n1') {
   vi.mocked(useNight).mockReturnValue({ ...base, ...over } as never)
   return render(
-    <MemoryRouter initialEntries={['/n/n1']}>
+    <MemoryRouter initialEntries={[url]}>
       <Routes>
         <Route path="/n/:nightId" element={<LiveTable />} />
         <Route path="/n/:nightId/count" element={<div>count</div>} />
+        <Route path="/g/g/leaderboard" element={<div>leaderboard</div>} />
+        <Route path="/n/:nightId/settle" element={<div>settle</div>} />
       </Routes>
     </MemoryRouter>,
   )
 }
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+const dialog = () => within(screen.getByRole('dialog'))
+const plusSeats = () => screen.queryAllByRole('button', { name: /פנוי/ })
 
-describe('LiveTable', () => {
-  beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  localStorage.clear()
+  vi.resetAllMocks()
+  for (const f of Object.values(api)) vi.mocked(f as () => Promise<unknown>).mockResolvedValue(undefined)
+  reload.mockResolvedValue(undefined)
+  vi.mocked(api.loadNights).mockResolvedValue([])
+  vi.mocked(api.inviteUrl).mockResolvedValue('https://app.test/n/n1?i=code')
+})
 
-  it('renders seats with chip amounts', () => {
+describe('LiveTable, everyone', () => {
+  it('renders seats clockwise with chip amounts', () => {
     setup()
-    expect(screen.getAllByTestId('seat-amount').map((e) => e.textContent)).toEqual(['1,000', '1,000', '1,000', '500'])
+    expect(screen.getAllByTestId('seat-amount').map((e) => e.textContent)).toEqual(['1,000', '1,000', '1,000', '700'])
   })
   it('shows the pot', () => {
     setup()
-    expect(screen.getByText(/350 ₪/)).toBeInTheDocument()
-    expect(screen.getByText(/3,500 זיטונים בקופה/)).toBeInTheDocument()
-  })
-  it('host sees + כניסה, viewer does not', () => {
-    setup()
-    expect(screen.getByRole('button', { name: /\+ כניסה/ })).toBeInTheDocument()
-    setup({ isHost: false })
-    expect(screen.getAllByRole('button', { name: /\+ כניסה/ })).toHaveLength(1)
-  })
-  it('confirming the sheet adds a default buy-in', async () => {
-    setup()
-    fireEvent.click(screen.getByRole('button', { name: /\+ כניסה/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'אשר' }))
-    await waitFor(() => expect(addBuyIn).toHaveBeenCalledWith('n1', 'shalev', 5000))
+    expect(screen.getByTestId('bank')).toHaveTextContent('₪370')
+    expect(screen.getByText(/3,700 ז׳יטונים בקופה/)).toBeInTheDocument()
   })
   it('reads הזמן נגמר after ends_at', () => {
-    setup({ night: { ...base.night, ends_at: new Date(Date.now() - 60000).toISOString() } })
+    setup({ night: { ...night, ends_at: new Date(Date.now() - 60000).toISOString() } })
     expect(screen.getByText('הזמן נגמר')).toBeInTheDocument()
+  })
+  it.each([['counting', 'count'], ['closed', 'settle']])('follows a %s night', (status, page) => {
+    setup({ night: { ...night, status } })
+    expect(screen.getByText(page)).toBeInTheDocument()
+  })
+  it('announces a buy-in', () => {
+    setup({ lastBuyIn: { id: '2', playerId: 'yossi', agorot: 5000, at: '' } })
+    expect(screen.getByRole('status')).toHaveTextContent('יוסי: עוד ₪50 בקופה')
+  })
+  it('details list everyone, including a player without a seat', () => {
+    setup({ players: [...base.players, pl('ron', 'רון', 9)], seats: [...base.seats, seat('ron', null)] })
+    click(/פרטי השולחן/)
+    expect(dialog().getAllByRole('listitem')).toHaveLength(5)
+    expect(dialog().getByText('רון')).toBeInTheDocument()
+    expect(dialog().getAllByRole('listitem')[3]).toHaveTextContent('₪50 + ₪20')
+  })
+  it('a broken link offers a table of your own and is forgotten', () => {
+    myTables.put(night as never)
+    setup({ night: null, error: new Error('not_found') })
+    expect(screen.getByText('השולחן לא נמצא')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /פתיחת שולחן משלי/ })).toBeEnabled()
+    expect(myTables.list()).toEqual([])
+  })
+})
+
+describe('LiveTable, admin', () => {
+  it('seats a player with one name', async () => {
+    setup()
+    expect(plusSeats()).toHaveLength(5)
+    click(/כיסא 3 פנוי/)
+    expect(dialog().getByRole('button', { name: /להושיב עם/ })).toBeDisabled()
+    type('שם השחקן', '  רון ')
+    click(/להושיב עם ₪50/)
+    await waitFor(() => expect(api.seatPlayer).toHaveBeenCalledWith('n1', 2, 'רון'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+  it('a taken name is an error on the field, cleared by editing', async () => {
+    vi.mocked(api.seatPlayer).mockRejectedValue(new Error('name_taken'))
+    setup()
+    click(/כיסא 3 פנוי/)
+    type('שם השחקן', 'דני')
+    click(/להושיב עם/)
+    expect(await screen.findByText('כבר יש דני בשולחן. הוסיפו אות או כינוי')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /להושיב עם/ })).toBeDisabled()
+    type('שם השחקן', 'דני ב')
+    expect(screen.getByRole('button', { name: /להושיב עם/ })).toBeEnabled()
+  })
+  it('a seat taken meanwhile closes the sheet and says so', async () => {
+    vi.mocked(api.seatPlayer).mockRejectedValue(new Error('seat_taken'))
+    setup()
+    click(/כיסא 3 פנוי/)
+    type('שם השחקן', 'רון')
+    click(/להושיב עם/)
+    expect(await screen.findByText('הכיסא נתפס, בחרו אחר')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('re-buys once for a double tap', async () => {
+    setup()
+    click(/^יוסי,/)
+    const b = dialog().getByRole('button', { name: /עוד ₪50/ })
+    fireEvent.click(b)
+    fireEvent.click(b)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.addBuyIn).toHaveBeenCalledTimes(1)
+    expect(api.addBuyIn).toHaveBeenCalledWith('n1', 'yossi', 5000)
+  })
+  it('re-buys another whole amount', async () => {
+    setup()
+    click(/^יוסי,/)
+    click('סכום אחר')
+    type('סכום אחר בשקלים', '12.5a')
+    expect(screen.getByText('שווה 1,250 ז׳יטונים')).toBeInTheDocument()
+    type('סכום אחר בשקלים', '0')
+    expect(screen.getByRole('button', { name: 'כניסה' })).toBeDisabled()
+    type('סכום אחר בשקלים', '120')
+    click('כניסה של ₪120')
+    await waitFor(() => expect(api.addBuyIn).toHaveBeenCalledWith('n1', 'yossi', 12000))
+  })
+  it('undoes one buy-in, newest listed first', async () => {
+    setup()
+    click(/^יוסי,/)
+    expect(dialog().getAllByRole('listitem').map((e) => e.textContent)).toEqual([expect.stringContaining('שנייה'), expect.stringContaining('ראשונה')])
+    click(/ביטול כניסה שנייה/)
+    await waitFor(() => expect(api.undoBuyIn).toHaveBeenCalledWith('n1', '5'))
+  })
+  it('asks before removing, and cancel goes back to the player', async () => {
+    setup()
+    click(/^יוסי,/)
+    click('הסרה')
+    expect(screen.getByRole('dialog')).toHaveTextContent('2 כניסות (₪70) יימחקו מהקופה')
+    click('ביטול')
+    expect(api.removePlayerFromNight).not.toHaveBeenCalled()
+    click('הסרה')
+    click('הסרה ומחיקה')
+    await waitFor(() => expect(api.removePlayerFromNight).toHaveBeenCalledWith('n1', 'yossi'))
+  })
+  it('renames only when the name changed', async () => {
+    setup()
+    click(/^יוסי,/)
+    click('שינוי שם')
+    expect(screen.getByRole('button', { name: 'שמירה' })).toBeDisabled()
+    type('שם השחקן', 'יוסי לוי')
+    click('שמירה')
+    await waitFor(() => expect(api.renamePlayer).toHaveBeenCalledWith('g', 'yossi', 'יוסי לוי'))
+  })
+  it('saves all settings together, and the name only if it changed', async () => {
+    setup()
+    click('הגדרות השולחן')
+    click('20')
+    click('אחר')
+    expect(screen.getByRole('button', { name: 'שמירה' })).toBeDisabled()
+    type('סכום כניסה רגיל בשקלים', '30')
+    click('שמירה')
+    await waitFor(() => expect(api.updateNightSettings).toHaveBeenCalledWith('n1', expect.objectContaining({ ratio: 20, defaultBuyinAgorot: 3000, endsAt: null })))
+    expect(api.renameNight).not.toHaveBeenCalled()
+  })
+  it('shows the recovery code in the settings, or says it was not kept', () => {
+    const { unmount } = setup()
+    click('הגדרות השולחן')
+    expect(dialog().getByText(/לא נשמר בטלפון הזה/)).toBeInTheDocument()
+    unmount()
+    recoveryCode.set('g', '493817')
+    setup()
+    click('הגדרות השולחן')
+    expect(dialog().getByText('493817')).toBeInTheDocument()
+  })
+  it('shares the invite link and never the host token', async () => {
+    hostToken.set('g', 'SECRET-HOST-TOKEN')
+    setup()
+    const link = await screen.findByRole('link', { name: /הזמנה בוואטסאפ/ })
+    const href = decodeURIComponent(link.getAttribute('href')!)
+    expect(href).toMatch(/^https:\/\/wa\.me\/\?text=/)
+    expect(href).toContain('https://app.test/n/n1?i=code')
+    expect(href).not.toContain('SECRET-HOST-TOKEN')
+  })
+  it('סיום moves to the count; it is off while nobody sits', async () => {
+    const { unmount } = setup({ players: [], seats: [], buyIns: [], bankAgorot: 0, bankChips: 0 })
+    expect(screen.getByText('השולחן מוכן')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'סיום' })).toBeDisabled()
+    unmount()
+    setup()
+    click('סיום')
+    expect(await screen.findByText('count')).toBeInTheDocument()
+    expect(api.setNightStatus).toHaveBeenCalledWith('n1', 'counting')
+  })
+  it('offline shows the last data and turns every write off', () => {
+    setup({ offline: true })
+    expect(screen.getByRole('alert')).toHaveTextContent('אין חיבור')
+    expect(plusSeats()).toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'הגדרות השולחן' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'סיום' })).toBeDisabled()
+    click(/^יוסי,/)
+    for (const b of dialog().getAllByRole('button').filter((x) => x.getAttribute('aria-label') !== 'סגירה')) expect(b).toBeDisabled()
+    click('ניסיון נוסף')
+    expect(reload).toHaveBeenCalled()
+  })
+  it("tapping a closed table's token shows its details over this one", async () => {
+    myTables.put({ ...night, id: 'old', name: 'פוקר של שישי', status: 'closed', created_at: '2026-12-18T18:00:00Z' } as never)
+    vi.mocked(api.loadNight).mockResolvedValue({ ...base, night: { ...night, id: 'old', name: 'פוקר של שישי', status: 'closed', created_at: '2026-12-18T18:00:00Z' } } as never)
+    setup()
+    click(/פוקר של שישי/)
+    expect(await dialog().findByText(/נסגר/)).toHaveTextContent('18.12 · 4 שחקנים · ₪370 · נסגר')
+    click('מי משלם למי')
+    expect(screen.getByText('settle')).toBeInTheDocument()
+  })
+})
+
+describe('LiveTable, guest', () => {
+  const guest = { isHost: false }
+  it('never sees the recovery code, but reaches the leaderboard', () => {
+    recoveryCode.set('g', '493817')
+    setup(guest)
+    expect(screen.queryByRole('button', { name: 'הגדרות השולחן' })).toBeNull()
+    expect(screen.queryByText('493817')).toBeNull()
+    click('טבלת הדירוג')
+    expect(screen.getByText('leaderboard')).toBeInTheDocument()
+  })
+  it('without an invite there is nothing to press but the details', () => {
+    setup(guest)
+    expect(plusSeats()).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: /סיום|הגדרות|עוד/ })).toBeNull()
+    expect(api.inviteUrl).not.toHaveBeenCalled()
+  })
+  it('sits down with the invite from the link', async () => {
+    setup(guest, '/n/n1?i=code')
+    expect(screen.getByText('בחרו כיסא פנוי')).toBeInTheDocument()
+    click(/כיסא 7 פנוי/)
+    type('השם שלך', 'רון')
+    click(/להתיישב עם ₪50/)
+    await waitFor(() => expect(api.seatSelf).toHaveBeenCalledWith('n1', 'code', 6, 'רון'))
+  })
+  it('still has the invite after reopening the app without it', () => {
+    myTables.put(night as never, { invite: 'code' })
+    setup(guest)
+    expect(plusSeats()).toHaveLength(5)
+  })
+  it('a rejected invite stops offering seats', async () => {
+    myTables.put(night as never, { invite: 'bad' })
+    vi.mocked(api.seatSelf).mockRejectedValue(new Error('forbidden'))
+    setup(guest)
+    click(/כיסא 7 פנוי/)
+    type('השם שלך', 'רון')
+    click(/להתיישב עם/)
+    expect(await screen.findByText(/הקישור לא תקף/)).toBeInTheDocument()
+    expect(plusSeats()).toHaveLength(0)
+  })
+  it('re-buys only for their own seat', async () => {
+    participantSeat.set('n1', { playerId: 'dani', token: 't' })
+    setup(guest, '/n/n1?i=code')
+    expect(plusSeats()).toHaveLength(0)
+    click(/עוד ₪50 לדני/)
+    await waitFor(() => expect(api.selfBuyIn).toHaveBeenCalledWith('n1'))
+    click(/^יוסי,/)
+    expect(dialog().getByText('ליל האסים')).toBeInTheDocument()
+    expect(api.addBuyIn).not.toHaveBeenCalled()
+  })
+  it('a guest the admin removed gets to choose a seat again', async () => {
+    participantSeat.set('n1', { playerId: 'dani', token: 't' })
+    vi.mocked(api.selfBuyIn).mockRejectedValue(new Error('forbidden'))
+    setup(guest, '/n/n1?i=code')
+    click(/עוד ₪50 לדני/)
+    expect(await screen.findByText('בחרו כיסא פנוי')).toBeInTheDocument()
+    expect(participantSeat.get('n1')).toBeNull()
+  })
+  it('a full table can be watched', () => {
+    const players = Array.from({ length: 9 }, (_, i) => pl(`p${i}`, `ש${i}`, i))
+    setup({ ...guest, players, seats: players.map((p, i) => seat(p.id, i)), buyIns: [] }, '/n/n1?i=code')
+    expect(screen.getByText('השולחן מלא')).toBeInTheDocument()
   })
 })

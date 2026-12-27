@@ -15,7 +15,11 @@ describe('ui components', () => {
     render(<Avatar initial="ד" colorIndex={1} />)
     const el = screen.getByText('ד')
     expect(el).toBeInTheDocument()
-    expect(el.getAttribute('data-color')).toBe('#7FB8FF')
+    expect(el.getAttribute('data-color')).toBe('#3e78c9')
+  })
+  it('Avatar gives nine players nine colours', () => {
+    render(<>{Array.from({ length: 9 }, (_, i) => <Avatar key={i} initial={`${i}`} colorIndex={i} />)}</>)
+    expect(new Set(Array.from({ length: 9 }, (_, i) => screen.getByText(`${i}`).dataset.color)).size).toBe(9)
   })
   it('GoldButton disabled sets aria-disabled and ignores clicks', () => {
     const fn = vi.fn()

@@ -39,7 +39,7 @@ describe('Leaderboard', () => {
     const places = screen.getAllByTestId('podium-place')
     expect(places.map((p) => p.getAttribute('data-place'))).toEqual(['2', '1', '3'])
     expect(places[1]).toHaveTextContent('אבי')
-    expect(places[1]).toHaveTextContent('+40 ₪')
+    expect(places[1]).toHaveTextContent('+₪40')
     expect(places[0]).toHaveTextContent('בן')
   })
 
@@ -62,5 +62,15 @@ describe('Leaderboard', () => {
     setup(four, [], [])
     await screen.findByTestId('podium')
     expect(screen.queryByRole('button', { name: /ערב חדש/ })).toBeNull()
+  })
+
+  it('a guest can reach the recovery code form; the admin does not need it', async () => {
+    const { unmount } = setup(four, [], [])
+    expect(await screen.findByRole('link', { name: /קוד שחזור/ })).toHaveAttribute('href', '/g/g/new')
+    unmount()
+    localStorage.setItem('pnl:host:g', 'tok')
+    setup(four, [], [])
+    await screen.findByTestId('podium')
+    expect(screen.queryByRole('link', { name: /קוד שחזור/ })).toBeNull()
   })
 })

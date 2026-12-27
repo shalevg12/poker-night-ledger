@@ -23,3 +23,14 @@ export const myGroups = {
     localStorage.setItem(GROUPS_KEY, JSON.stringify([g, ...rest]))
   },
 }
+
+const codeKey = (groupId: string) => `pnl:recovery:${groupId}`
+/** The code that moves a group's management to another phone. The server shows it once, so the admin's phone keeps it. */
+export const recoveryCode = {
+  get(groupId: string): string | null {
+    try { return localStorage.getItem(codeKey(groupId)) } catch { return null }
+  },
+  set(groupId: string, code: string): void {
+    localStorage.setItem(codeKey(groupId), code)
+  },
+}
