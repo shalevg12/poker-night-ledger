@@ -108,6 +108,37 @@ One code manages every group. An admin token is accepted wherever `p_host_token`
 
 Set or change the code only in the SQL editor, never in the repository: `select set_admin_code('<6 digits>');`. Changing it signs every admin out.
 
+## Planned: leaving the table (migration `0005_leave_table`, not built yet)
+
+Additive. **Run it before merging the client that uses it.**
+
+Data:
+- `night_players.left_at timestamptz` (null = still playing; a player who left has no `seat_index`).
+- `cash_outs` (read-only to clients): `id, night_id, player_id, chips, status ('pending' | 'approved'), pay_player_id, pay_agorot, pay_direction ('paid' | 'received'), created_at, approved_at`. At most one `pending` per player. The three `pay_` columns are all set or all null. Added to Realtime.
+
+Money rules, checked by the server when recording and again when approving:
+- `0 <= p_chips <=` chips on the table (all chips bought minus approved cash-outs).
+- `balance = (approved cash-out chips + p_chips) * 100 / ratio - buy-ins + already paid - already received`.
+- A payment needs `p_pay_agorot` in `1..abs(balance)`, another player of this night, and direction `paid` when `balance < 0`, `received` when `balance > 0`.
+
+| RPC | Arguments | Returns | Errors |
+|---|---|---|---|
+| `request_leave` | `p_participant_token, p_night_id, p_chips, p_pay_player_id, p_pay_agorot, p_pay_direction` | cash-out id (`pending`) | `forbidden`, `not_open`, `not_seated`, `pending_leave`, `bad_chips`, `bad_payment` |
+| `cancel_leave_request` | `p_participant_token, p_night_id` | nothing | `not_found` |
+| `stand_up_player` | `p_host_token, p_night_id, p_player_id`, then as above | cash-out id (`approved`) | as above |
+| `approve_leave` | `p_host_token, p_cash_out_id` | nothing | `not_found`, `closed`, `not_open`, `bad_chips`, `bad_payment` |
+| `reject_leave` | `p_host_token, p_cash_out_id` | nothing (deletes the request) | `not_found` |
+| `cancel_leave` | `p_host_token, p_cash_out_id` | nothing; seats the player again (same seat if free) | `not_found`, `closed` |
+| `return_self` | `p_participant_token, p_night_id, p_seat_index` | nothing; new default buy-in | `forbidden`, `not_open`, `seat_taken`, `bad_seat` |
+
+Changes to existing calls:
+- `set_night_status`: `counting` fails with `pending_leave` while a request waits; `closed` balances counted chips **plus** approved cash-out chips.
+- `seat_player` with the name of a player who left seats them again with a new buy-in. `seat_self` with that name returns `name_taken`.
+- `add_buy_in` and `self_buy_in`: `not_seated` for a player who left; `self_buy_in` also `pending_leave`.
+- `set_count`: `not_seated` for a player who left.
+- `update_night_settings`: `ratio_locked` if the ratio changes after someone left.
+- `remove_player_from_night`: `has_history` for a player with a cash-out or named in a payment.
+
 ## Participant RPCs
 
 Both need the night to be `open`: they return `not_open` while the admin is counting and `closed` after that.

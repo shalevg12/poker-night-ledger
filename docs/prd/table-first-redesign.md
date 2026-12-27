@@ -47,6 +47,7 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 - Opening the link shows the same table. The participant can sit down and record **their own** buy-ins.
 
 ### 5. Re-buys
+- A player's own re-buy asks for confirmation (section 9).
 - Tap a seated player → **"+ ₪50"** re-buy (the table's default amount) in one tap. Admins can enter another amount.
 - Admin: for any player. Participant: only for themselves.
 
@@ -67,6 +68,44 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 - The crown at the start of the scroller opens the group's leaderboard. **Ended nights** and their settlements are reached there, under "ערבים".
 - **"ערב חדש"** in the leaderboard (admin only) opens a new, empty table with the defaults from section 2, like everywhere else in the app. A guest sees "יש לי קוד שחזור למנהל" there instead, which moves the management to their phone.
 
+### 9. Payments, re-buy confirmation and leaving the table
+*Added 2026-12-27. Status: waiting for approval, not built yet.*
+
+**No cash box.** All money moves by Bit, directly between players. The app only records it. Wording that says "קופה" changes to "על השולחן": the felt shows the chips that are on the table now.
+
+**Re-buy confirmation.** A player's own "עוד ₪50" asks first: "להוסיף כניסה של ₪50?" with "סך הכול הכניסות שלך יהיו ₪X" (all their buy-ins tonight), "כן, להוסיף" and "ביטול". The admin's re-buy stays one tap.
+
+**Leaving.** A player has "לקום" for themselves only. The admin has "להקים" in every player's sheet.
+1. *Chips:* how many the player has, from 0 up to the chips on the table. The app shows the profit or loss against their buy-ins.
+2. *"כבר העברתם כסף?"* Default "לא, נתחשבן בסוף הערב". Otherwise "העברתי בביט ל..." (when they owe) or "קיבלתי בביט מ..." (when they are owed), with one player and an amount, up to the full sum. Skipped when nothing is owed either way.
+
+**Approval.** A player's "לקום" is a request: nothing changes until the admin approves. Meanwhile the player sees "מחכים לאישור המנהל" with "ביטול הבקשה", and can't re-buy. The admin approves or rejects. "להקים" by the admin takes effect at once. The count can't start while a request is waiting.
+
+**After leaving.** The seat is free, the buy-ins stay, and the chips leave the table. The player is listed under "קמו מהשולחן" in the table details.
+- **Coming back** is a new buy-in; the earlier result is kept. It can be done from the same phone ("+" on a free seat), or by the admin seating the same name.
+- **"ביטול קימה"** (admin, while the night isn't closed) undoes one recorded by mistake, including its payment.
+- **"הסרה"** stays for mistakes only: it erases the player's buy-ins from the night. It isn't offered for someone who left or is part of a payment (cancel the leave first).
+- The chip ratio can't be changed once someone has left.
+
+**Count.** Only players at the table are counted. The night balances when their chips plus the chips that left with others equal all chips bought. If it doesn't, the admin can cancel a leave and record it again.
+
+**Settlement.**
+- A player's result = chips they left with + chips at the end − buy-ins.
+- Who still pays = result + what they already paid − what they already received. "מי משלם למי" is built from that, so both sides of an earlier payment are offset, also when the receiver ends up losing.
+- Payments made are listed under "כבר הועבר בביט".
+- The leaderboard uses results only. Payments don't change it.
+
+**Cases the tests must cover** (1 chip = ₪0.10; A leaves, B and C play on; every case must sum to zero):
+
+| Case | Results A / B / C | Already paid | Still to pay |
+|---|---|---|---|
+| Leaves losing, nothing paid | −70 / +40 / +30 | none | A→B 40, A→C 30 |
+| Leaves losing, paid in full | −70 / +40 / +30 | A→B 70 | B→C 30 |
+| Leaves winning, nothing paid | +80 / −10 / −70 | none | C→A 70, B→A 10 |
+| Leaves winning, part paid | +80 / −10 / −70 | C→A 30 | C→A 40, B→A 10 |
+| Paid someone who then lost | −70 / −30 / +100 | A→B 70 | B→C 100 |
+| Comes back after leaving | −30 / +30 / 0 | A→B 70 | B→A 40 |
+
 ## Permissions summary
 
 | Action | Admin | Participant (own phone) |
@@ -75,6 +114,8 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 | Seat someone via "+" | ✅ anyone | ✅ themselves only |
 | Re-buy | ✅ anyone, any amount | ✅ themselves, default amount |
 | Undo buy-in, remove or rename player | ✅ | ❌ |
+| Leave the table | ✅ anyone ("להקים") | ✅ themselves, with admin approval |
+| Cancel a leave | ✅ | ❌ (only their own waiting request) |
 | End game | ✅ | ❌ |
 | View table and details | ✅ | ✅ |
 
@@ -91,7 +132,7 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 
 ## Out of scope
 
-Accounts and login, in-app card play, payments.
+Accounts and login, in-app card play, moving money (the app only records Bit transfers that players made themselves).
 
 ## Suggested cards
 
