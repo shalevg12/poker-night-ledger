@@ -4,6 +4,23 @@ import type { Agorot, Chips } from './types'
 export type PlayerResult = { playerId: string; name: string; boughtIn: Agorot; cashOut: Agorot; net: Agorot }
 export type Transfer = { from: string; to: string; amount: Agorot }
 
+/** Chips each player ended with: the final count plus what they left the table with. */
+export function chipsTaken(counts: { player_id: string; chips: Chips }[], cashOuts: { player_id: string; chips: Chips }[]): Record<string, Chips> {
+  const out: Record<string, Chips> = {}
+  for (const c of [...counts, ...cashOuts]) out[c.player_id] = (out[c.player_id] ?? 0) + c.chips
+  return out
+}
+
+/** Transfers already made outside the app, recorded when someone left. */
+export function paymentsOf(cashOuts: { pay_from: string | null; pay_to: string | null; pay_agorot: Agorot | null }[]): Transfer[] {
+  return cashOuts.flatMap((c) => (c.pay_from && c.pay_to && c.pay_agorot ? [{ from: c.pay_from, to: c.pay_to, amount: c.pay_agorot }] : []))
+}
+
+/** What a result leaves to pay (below zero) or receive, after what was already transferred. */
+export function outstanding(playerId: string, net: Agorot, paid: Transfer[]): Agorot {
+  return paid.reduce((t, p) => t + (p.from === playerId ? p.amount : 0) - (p.to === playerId ? p.amount : 0), net)
+}
+
 const collator = new Intl.Collator('he-IL')
 
 export function computeResults(
@@ -23,11 +40,12 @@ export function computeResults(
   return out.sort((a, b) => b.net - a.net || collator.compare(a.name, b.name))
 }
 
-export function minimizeTransfers(results: PlayerResult[]): Transfer[] {
+export function minimizeTransfers(results: PlayerResult[], paid: Transfer[] = []): Transfer[] {
+  const balances = results.map((r) => ({ id: r.playerId, name: r.name, amt: outstanding(r.playerId, r.net, paid) }))
   const byBiggest = (a: { amt: number; name: string }, b: { amt: number; name: string }) =>
     b.amt - a.amt || collator.compare(a.name, b.name)
-  const debtors = results.filter((r) => r.net < 0).map((r) => ({ id: r.playerId, name: r.name, amt: -r.net }))
-  const creditors = results.filter((r) => r.net > 0).map((r) => ({ id: r.playerId, name: r.name, amt: r.net }))
+  const debtors = balances.filter((b) => b.amt < 0).map((b) => ({ ...b, amt: -b.amt }))
+  const creditors = balances.filter((b) => b.amt > 0)
   const transfers: Transfer[] = []
   for (;;) {
     debtors.sort(byBiggest)
@@ -51,13 +69,15 @@ export function minimizeTransfers(results: PlayerResult[]): Transfer[] {
 /** Unicode isolate: keeps "+₪80" in order inside a Hebrew message. */
 const ltr = (s: string) => `\u2066${s}\u2069`
 
-export function shareText(nightName: string, dateLabel: string, results: PlayerResult[], transfers: Transfer[]): string {
+export function shareText(nightName: string, dateLabel: string, results: PlayerResult[], transfers: Transfer[], paid: Transfer[] = []): string {
   const name = (id: string) => results.find((r) => r.playerId === id)?.name ?? id
   const lines = [`🃏 ${nightName} · ${dateLabel}`, '', 'תוצאות:']
   for (const r of results) lines.push(`${r.name}: ${ltr(formatShekels(r.net, { signed: true }))}`)
   lines.push('', 'העברות:')
   if (transfers.length === 0) lines.push('אין העברות')
   for (const t of transfers) lines.push(`${name(t.from)} ← ${name(t.to)} ${formatShekels(t.amount)}`)
+  if (paid.length > 0) lines.push('', 'כבר הועבר בביט:')
+  for (const t of paid) lines.push(`${name(t.from)} ← ${name(t.to)} ${formatShekels(t.amount)}`)
   return lines.join('\n')
 }
 

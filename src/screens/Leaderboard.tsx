@@ -4,7 +4,7 @@ import { claimHost, loadGroupHistory, type GroupHistory } from '../data/api'
 import { errorCode } from '../data/errors'
 import { canManage, myGroups } from '../data/hostToken'
 import { newTable } from '../data/tables'
-import { computeResults, cumulativeStandings, type Standing } from '../domain/settlement'
+import { chipsTaken, computeResults, cumulativeStandings, type Standing } from '../domain/settlement'
 import { Scroller } from '../table/Scroller'
 import { RecoverySheet } from '../table/sheets'
 import { ActionDock } from '../ui/ActionDock'
@@ -43,7 +43,7 @@ export function Leaderboard() {
         n.ratio,
         h.players.map((p) => ({ id: p.id, name: p.name })),
         h.buyIns.filter((b) => b.night_id === n.id).map((b) => ({ playerId: b.player_id, agorot: b.agorot })),
-        Object.fromEntries(h.counts.filter((c) => c.night_id === n.id).map((c) => [c.player_id, c.chips])),
+        chipsTaken(h.counts.filter((c) => c.night_id === n.id), h.cashOuts.filter((c) => c.night_id === n.id)),
       ),
     )
     return { standings: cumulativeStandings(perNight), closedNights: closed.filter((n) => h.buyIns.some((b) => b.night_id === n.id)) } // one that ended empty has nothing to show

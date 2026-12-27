@@ -108,36 +108,32 @@ One code manages every group. An admin token is accepted wherever `p_host_token`
 
 Set or change the code only in the SQL editor, never in the repository: `select set_admin_code('<6 digits>');`. Changing it signs every admin out.
 
-## Planned: leaving the table (migration `0005_leave_table`, not built yet)
+## Leaving the table (migration `0005_leave_table`)
 
-Additive. **Run it before merging the client that uses it.**
+Additive: no existing RPC changed its signature, and the previous client keeps working. **Run the migration before deploying the client**, which reads `left_at` and `cash_outs`.
 
 Data:
-- `night_players.left_at timestamptz` (null = still playing; a player who left has no `seat_index`).
-- `cash_outs` (read-only to clients): `id, night_id, player_id, chips, status ('pending' | 'approved'), pay_player_id, pay_agorot, pay_direction ('paid' | 'received'), created_at, approved_at`. At most one `pending` per player. The three `pay_` columns are all set or all null. Added to Realtime.
-
-Money rules, checked by the server when recording and again when approving:
-- `0 <= p_chips <=` chips on the table (all chips bought minus approved cash-outs).
-- `balance = (approved cash-out chips + p_chips) * 100 / ratio - buy-ins + already paid - already received`.
-- A payment needs `p_pay_agorot` in `1..abs(balance)`, another player of this night, and direction `paid` when `balance < 0`, `received` when `balance > 0`.
+- `night_players.left_at timestamptz`: null = playing. A player who left has no `seat_index`.
+- `cash_outs` (read-only to clients, in Realtime): `id, night_id, player_id, chips, seat_index, pay_from, pay_to, pay_agorot, created_at`. One row per leave. The three `pay_` columns are a Bit transfer already made: all set or all null.
 
 | RPC | Arguments | Returns | Errors |
 |---|---|---|---|
-| `request_leave` | `p_participant_token, p_night_id, p_chips, p_pay_player_id, p_pay_agorot, p_pay_direction` | cash-out id (`pending`) | `forbidden`, `not_open`, `not_seated`, `pending_leave`, `bad_chips`, `bad_payment` |
-| `cancel_leave_request` | `p_participant_token, p_night_id` | nothing | `not_found` |
-| `stand_up_player` | `p_host_token, p_night_id, p_player_id`, then as above | cash-out id (`approved`) | as above |
-| `approve_leave` | `p_host_token, p_cash_out_id` | nothing | `not_found`, `closed`, `not_open`, `bad_chips`, `bad_payment` |
-| `reject_leave` | `p_host_token, p_cash_out_id` | nothing (deletes the request) | `not_found` |
-| `cancel_leave` | `p_host_token, p_cash_out_id` | nothing; seats the player again (same seat if free) | `not_found`, `closed` |
-| `return_self` | `p_participant_token, p_night_id, p_seat_index` | nothing; new default buy-in | `forbidden`, `not_open`, `seat_taken`, `bad_seat` |
+| `leave_self` | `p_participant_token, p_night_id, p_chips, p_pay_from, p_pay_to, p_pay_agorot` | cash-out id | `forbidden`, `not_found`, `closed`, `not_open`, `not_seated`, `bad_chips`, `bad_payment` |
+| `stand_up_player` | `p_host_token, p_night_id, p_player_id`, then `p_chips` and the payment as above | cash-out id | as above, `not_in_night` |
+| `cancel_leave` | `p_host_token, p_cash_out_id` | nothing | `forbidden`, `not_found`, `closed`, `table_full` |
+
+- The payment arguments default to null.
+- `bad_chips`: outside `0..chips on the table` (all chips bought minus cash-outs).
+- `bad_payment`: the balance is `(all cash-out chips, this one included) * 100 / ratio - buy-ins + already paid - already received`. A payment is `1..abs(balance)`, from the player when the balance is negative and to them when it is positive. The other side has a buy-in in this night.
+- Leaving drops the player's row in `counts`.
+- `cancel_leave` seats the player again, in the same seat if it is free. It doesn't touch the seat of someone who came back or left again since.
 
 Changes to existing calls:
-- `set_night_status`: `counting` fails with `pending_leave` while a request waits; `closed` balances counted chips **plus** approved cash-out chips.
-- `seat_player` with the name of a player who left seats them again with a new buy-in. `seat_self` with that name returns `name_taken`.
-- `add_buy_in` and `self_buy_in`: `not_seated` for a player who left; `self_buy_in` also `pending_leave`.
-- `set_count`: `not_seated` for a player who left.
-- `update_night_settings`: `ratio_locked` if the ratio changes after someone left.
-- `remove_player_from_night`: `has_history` for a player with a cash-out or named in a payment.
+- `seat_player` and `seat_self` with the name of a player who left bring them back with a new default buy-in. `seat_self` returns a new token, and the previous one stops working.
+- `add_buy_in`, `self_buy_in`, `set_count`, `undo_buy_in`: `not_seated` for a player who left.
+- `undo_buy_in`, `remove_player_from_night`: `chips_left` when the chips already left with someone. `has_history` for whoever has a cash-out or is part of a payment (for `undo_buy_in`, only for their last buy-in).
+- `update_night_settings`: `ratio_locked` when the ratio changes after someone left.
+- `set_night_status` to `closed` balances counted chips **plus** cash-out chips.
 
 ## Participant RPCs
 

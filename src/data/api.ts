@@ -19,8 +19,19 @@ export type Night = {
 export type BuyIn = { id: string; night_id: string; player_id: string; agorot: Agorot; created_at: string }
 export type Count = { night_id: string; player_id: string; chips: Chips }
 /** seat_index is 0-8; null for players beyond the 9th in a night created with a longer list. */
-export type Seat = { player_id: string; seat_index: number | null; joined_at: string }
-export type NightData = { night: Night; players: Player[]; seats: Seat[]; buyIns: BuyIn[]; counts: Count[] }
+export type Seat = { player_id: string; seat_index: number | null; joined_at: string; left_at?: string | null }
+/** Someone who left the table: the chips they left with and, optionally, a transfer they already made or received. */
+export type CashOut = {
+  id: string
+  night_id: string
+  player_id: string
+  chips: Chips
+  pay_from: string | null
+  pay_to: string | null
+  pay_agorot: Agorot | null
+  created_at: string
+}
+export type NightData = { night: Night; players: Player[]; seats: Seat[]; buyIns: BuyIn[]; counts: Count[]; cashOuts: CashOut[] }
 
 async function rpc<T = void>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase().rpc(fn, args)
@@ -176,23 +187,46 @@ export async function selfBuyIn(nightId: string): Promise<void> {
   await rpc('self_buy_in', { p_participant_token: seat.token, p_night_id: nightId })
 }
 
+export type Payment = { from: string; to: string; amount: Agorot }
+const payArgs = (p: Payment | null) => ({ p_pay_from: p?.from ?? null, p_pay_to: p?.to ?? null, p_pay_agorot: p?.amount ?? null })
+
+/** Participant: get up from the table, at once. */
+export async function leaveSelf(nightId: string, chips: Chips, payment: Payment | null): Promise<void> {
+  const seat = participantSeat.get(nightId)
+  if (!seat) throw new Error('forbidden')
+  await rpc('leave_self', { p_participant_token: seat.token, p_night_id: nightId, p_chips: chips, ...payArgs(payment) })
+}
+
+/** Admin: get any player up from the table. */
+export async function standUpPlayer(nightId: string, playerId: string, chips: Chips, payment: Payment | null): Promise<void> {
+  const token = tokenFor(await groupOfNight(nightId))
+  await rpc('stand_up_player', { p_host_token: token, p_night_id: nightId, p_player_id: playerId, p_chips: chips, ...payArgs(payment) })
+}
+
+/** Admin: undo a leave and its payment. The player sits again. */
+export async function cancelLeave(nightId: string, cashOutId: string): Promise<void> {
+  const token = tokenFor(await groupOfNight(nightId))
+  await rpc('cancel_leave', { p_host_token: token, p_cash_out_id: cashOutId })
+}
+
 /** Throws 'not_found' for an unknown or malformed night id. */
 export async function loadNight(nightId: string): Promise<NightData> {
   const sb = supabase()
   const { data: night, error } = await sb.from('nights').select('*').eq('id', nightId).single()
   if (error) throw new Error(['PGRST116', '22P02'].includes(error.code) ? 'not_found' : error.message)
-  const [np, bi, co] = await Promise.all([
-    sb.from('night_players').select('player_id,seat_index,joined_at').eq('night_id', nightId),
+  const [np, bi, co, out] = await Promise.all([
+    sb.from('night_players').select('player_id,seat_index,joined_at,left_at').eq('night_id', nightId),
     sb.from('buy_ins').select('*').eq('night_id', nightId).order('created_at'),
     sb.from('counts').select('*').eq('night_id', nightId),
+    sb.from('cash_outs').select('*').eq('night_id', nightId).order('created_at'),
   ])
   const seats: Seat[] = np.data ?? []
   const ids = seats.map((r) => r.player_id)
   const pl = await sb.from('players').select('*').in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']).order('color_index')
   // A partial answer would show wrong money, so fail as a whole.
-  const failed = np.error ?? bi.error ?? co.error ?? pl.error
+  const failed = np.error ?? bi.error ?? co.error ?? out.error ?? pl.error
   if (failed) throw new Error(failed.message)
-  return { night, players: pl.data ?? [], seats, buyIns: bi.data ?? [], counts: co.data ?? [] }
+  return { night, players: pl.data ?? [], seats, buyIns: bi.data ?? [], counts: co.data ?? [], cashOuts: out.data ?? [] }
 }
 
 /** Everyone's tables that haven't ended, newest first. The caller drops those older than a day (see isActive). */
@@ -214,17 +248,20 @@ export async function loadGroup(groupId: string): Promise<{ group: Group; player
   return { group: g.data, players: p.data ?? [], nights: n.data ?? [] }
 }
 
-export type GroupHistory = { group: Group; players: Player[]; nights: Night[]; buyIns: BuyIn[]; counts: Count[] }
+export type GroupHistory = { group: Group; players: Player[]; nights: Night[]; buyIns: BuyIn[]; counts: Count[]; cashOuts: CashOut[] }
 
 /** Group with all of its nights plus the buy-ins/counts of closed nights (for standings). */
 export async function loadGroupHistory(groupId: string): Promise<GroupHistory> {
   const { group, players, nights } = await loadGroup(groupId)
   const closed = nights.filter((n) => n.status === 'closed').map((n) => n.id)
-  if (closed.length === 0) return { group, players, nights, buyIns: [], counts: [] }
+  if (closed.length === 0) return { group, players, nights, buyIns: [], counts: [], cashOuts: [] }
   const sb = supabase()
-  const [bi, co] = await Promise.all([
+  const [bi, co, out] = await Promise.all([
     sb.from('buy_ins').select('*').in('night_id', closed),
     sb.from('counts').select('*').in('night_id', closed),
+    sb.from('cash_outs').select('*').in('night_id', closed),
   ])
-  return { group, players, nights, buyIns: bi.data ?? [], counts: co.data ?? [] }
+  const failed = bi.error ?? co.error ?? out.error
+  if (failed) throw new Error(failed.message)
+  return { group, players, nights, buyIns: bi.data ?? [], counts: co.data ?? [], cashOuts: out.data ?? [] }
 }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
-  addBuyIn, deleteNight, inviteUrl, removePlayerFromNight, renameNight, renamePlayer, seatPlayer, seatSelf,
-  selfBuyIn, setNightStatus, undoBuyIn, updateNightSettings, type BuyIn, type Player,
+  addBuyIn, cancelLeave, deleteNight, inviteUrl, leaveSelf, removePlayerFromNight, renameNight, renamePlayer, seatPlayer, seatSelf,
+  selfBuyIn, setNightStatus, standUpPlayer, undoBuyIn, updateNightSettings, type BuyIn, type CashOut, type Payment, type Player,
 } from '../data/api'
 import { forgetActiveTables } from '../data/activeTables'
 import { errorCode, type ErrorCode } from '../data/errors'
@@ -15,7 +15,10 @@ import { countdownLabel } from '../domain/time'
 import { peopleOf } from '../table/people'
 import { FeltMessage, LoadingScene, NO_SEATS, Scene, type SeatView } from '../table/Scene'
 import { Scroller } from '../table/Scroller'
-import { AmountSheet, CloseEmptySheet, DeleteNightSheet, DetailsSheet, PlayerSheet, RemoveSheet, RenameSheet, SeatSheet, SettingsSheet, type Settings } from '../table/sheets'
+import {
+  AmountSheet, CancelLeaveSheet, CloseEmptySheet, ConfirmBuyInSheet, DeleteNightSheet, DetailsSheet, LeaveSheet, netOf, PlayerSheet,
+  RemoveSheet, RenameSheet, Result, ReturnSheet, SeatSheet, SettingsSheet, type Settings,
+} from '../table/sheets'
 import { Button, IconButton, LinkButton } from '../ui/Button'
 import { Money } from '../ui/Money'
 import { Toast, type ToastKind } from '../ui/Toast'
@@ -24,7 +27,9 @@ const TOAST_MS = 4000
 
 type OpenSheet =
   | { kind: 'seat'; seat: number; self: boolean }
-  | { kind: 'player' | 'amount' | 'rename' | 'remove'; playerId: string }
+  | { kind: 'player' | 'amount' | 'rename' | 'remove' | 'leave' | 'confirm'; playerId: string }
+  | { kind: 'return'; seat: number }
+  | { kind: 'unleave'; cashOutId: string }
   | { kind: 'settings' | 'details' | 'close' | 'delete' }
 
 export function LiveTable() {
@@ -37,7 +42,7 @@ function Table({ nightId }: { nightId: string }) {
   const location = useLocation()
   const [params] = useSearchParams()
   const inviteParam = params.get('i')
-  const { night, players, seats, buyIns, counts, isHost, bankAgorot, bankChips, lastBuyIn, loading, error, offline, reload } = useNight(nightId)
+  const { night, players, seats, buyIns, counts, cashOuts, isHost, bankAgorot, bankChips, lastBuyIn, loading, error, offline, reload } = useNight(nightId)
 
   const [mySeat, setMySeat] = useState(() => participantSeat.get(nightId))
   const [sheet, setSheet] = useState<OpenSheet | null>(null)
@@ -98,7 +103,7 @@ function Table({ nightId }: { nightId: string }) {
     setFresh(lastBuyIn)
     setToast({
       kind: 'chip',
-      text: <><bdi>{p.name}</bdi>: {first ? 'כניסה של ' : 'עוד '}<Money agorot={lastBuyIn.agorot} />{first ? '' : ' בקופה'}{mine.current && !first && '. טעות? המנהל יכול לבטל'}</>,
+      text: <><bdi>{p.name}</bdi>: {first ? 'כניסה של ' : 'עוד '}<Money agorot={lastBuyIn.agorot} />{mine.current && !first && '. טעות? המנהל יכול לבטל'}</>,
     })
     mine.current = false
   }, [lastBuyIn, players, buyIns])
@@ -133,8 +138,11 @@ function Table({ nightId }: { nightId: string }) {
   })
   const full = bySeat.every(Boolean)
   const invite = inviteParam ?? myTables.get(nightId)?.invite
-  const me = isHost ? undefined : people.find((p) => p.player.id === mySeat?.playerId)
-  const watching = !isHost && !me && !invite
+  const mySelf = isHost ? undefined : people.find((p) => p.player.id === mySeat?.playerId)
+  const me = mySelf?.seat.left_at ? undefined : mySelf
+  /** This phone's player got up and can come back. */
+  const away = mySelf?.seat.left_at ? mySelf : undefined
+  const watching = !isHost && !mySelf && !invite
   const canSit = !isHost && !me && !!invite
   const sheetPerson = sheet && 'playerId' in sheet ? people.find((p) => p.player.id === sheet.playerId) : undefined
   const ends = night.ends_at ? countdownLabel(new Date(night.ends_at), now) : undefined
@@ -164,6 +172,13 @@ function Table({ nightId }: { nightId: string }) {
       bad_name: 'השם צריך להיות באורך 1 עד 40 תווים',
       not_open: 'המשחק נעצר לספירה',
       closed: 'הערב כבר נסגר',
+      not_seated: 'השחקן כבר קם מהשולחן',
+      bad_chips: 'אין כל כך הרבה ז׳יטונים על השולחן. בדקו ונסו שוב',
+      bad_payment: 'הסכומים השתנו בינתיים. בדקו ונסו שוב',
+      chips_left: 'הז׳יטונים של הכניסה הזו כבר יצאו מהשולחן עם מי שקם',
+      has_history: 'לשחקן יש קימה או העברה רשומה. קודם מבטלים אותה בפרטי השולחן',
+      ratio_locked: 'אי אפשר לשנות את יחס הז׳יטונים אחרי שמישהו קם',
+      table_full: 'אין כיסא פנוי. קודם מפנים כיסא',
     }
     setToast({ kind: code === 'network' ? 'offline' : 'error', text: text[code] ?? 'הפעולה לא נשמרה. נסו שוב' })
     void reload()
@@ -206,9 +221,11 @@ function Table({ nightId }: { nightId: string }) {
       mine.current = true
       await selfBuyIn(nightId)
       await reload()
+      close()
     }, {
       forbidden: () => {
         mine.current = false
+        close()
         participantSeat.clear(nightId)
         setMySeat(null)
         setToast({ kind: 'error', text: 'הכיסא שלך התפנה. אפשר לבחור כיסא מחדש' })
@@ -230,8 +247,26 @@ function Table({ nightId }: { nightId: string }) {
       await removePlayerFromNight(nightId, player.id)
       await reload()
       close()
-      setToast({ kind: 'chip', text: <>הכניסות של <bdi>{player.name}</bdi> נמחקו מהקופה</> })
+      setToast({ kind: 'chip', text: <>הכניסות של <bdi>{player.name}</bdi> נמחקו</> })
     }, { not_in_night: () => { close(); void reload() } })
+  }
+
+  function leave(player: Player, chips: number, payment: Payment | null, net: number) {
+    void run('leave', async () => {
+      if (isHost) await standUpPlayer(nightId, player.id, chips, payment)
+      else await leaveSelf(nightId, chips, payment)
+      await reload()
+      close()
+      setToast({ kind: 'chip', text: <>{isHost ? <><bdi>{player.name}</bdi>: קימה מהשולחן</> : 'קמת מהשולחן'}. <Result net={net} /></> })
+    }, { not_seated: () => { close(); void reload() } })
+  }
+
+  function undoLeave(c: CashOut) {
+    void run('unleave', async () => {
+      await cancelLeave(nightId, c.id)
+      await reload()
+      setSheet({ kind: 'details' })
+    }, { not_found: () => { close(); void reload() } })
   }
 
   function rename(playerId: string, name: string) {
@@ -280,12 +315,13 @@ function Table({ nightId }: { nightId: string }) {
 
   function openPlayer(p: Player) {
     if (isHost) setSheet({ kind: 'player', playerId: p.id })
-    else if (p.id === me?.player.id) rebuySelf()
+    else if (p.id === me?.player.id) setSheet({ kind: 'confirm', playerId: p.id })
     else setSheet({ kind: 'details' })
   }
 
   const onEmpty = offline ? null
     : isHost ? (seat: number) => setSheet({ kind: 'seat', seat, self: false })
+    : canSit && away ? (seat: number) => setSheet({ kind: 'return', seat })
     : canSit ? (seat: number) => setSheet({ kind: 'seat', seat, self: true })
     : null
   const buyinText = <Money agorot={night.default_buyin_agorot} />
@@ -300,7 +336,7 @@ function Table({ nightId }: { nightId: string }) {
             <div className="bank">
               {bankAgorot > 0 && <img src="/assets/table/bank.png" alt="" />}
               <div className="bank-amount" data-testid="bank"><Money agorot={bankAgorot} /></div>
-              <div className="bank-chips">{formatChips(bankChips)} ז׳יטונים בקופה</div>
+              <div className="bank-chips">{formatChips(bankChips)} ז׳יטונים על השולחן</div>
             </div>
           )}
         </Scene>
@@ -332,7 +368,12 @@ function Table({ nightId }: { nightId: string }) {
               <Button kind="ghost" icon="flag" className="side" disabled={busy === 'count'} onClick={people.length === 0 ? () => setSheet({ kind: 'close' }) : startCount}>סיום</Button>
             </>
           ) : me ? (
-            <Button icon="plus" loading={busy === 'self'} onClick={rebuySelf}>עוד {buyinText} ל<bdi>{me.player.name}</bdi></Button>
+            <>
+              <Button icon="plus" onClick={() => setSheet({ kind: 'confirm', playerId: me.player.id })}>עוד {buyinText} ל<bdi>{me.player.name}</bdi></Button>
+              <Button kind="ghost" className="side" onClick={() => setSheet({ kind: 'leave', playerId: me.player.id })}>לקום</Button>
+            </>
+          ) : away ? (
+            <Hint title={<>קמת מהשולחן. <Result net={netOf(away, cashOuts, night)} /></>}>{full ? 'השולחן מלא כרגע' : invite ? <>כדי לחזור עם כניסה חדשה, הקישו + על כיסא פנוי</> : 'כדי לחזור, בקשו מהמנהל'}</Hint>
           ) : full ? (
             <Hint title="השולחן מלא">אפשר לצפות. המנהל יכול לפנות כיסא</Hint>
           ) : canSit ? (
@@ -346,22 +387,38 @@ function Table({ nightId }: { nightId: string }) {
       {offline ? <Toast kind="offline">אין חיבור. מה שמוצג עלול להיות ישן</Toast> : toast && <Toast kind={toast.kind}>{toast.text}</Toast>}
 
       {sheet?.kind === 'seat' && <SeatSheet {...common} night={night} self={sheet.self} error={nameError} onEdit={() => setNameError(null)} onSubmit={(name) => sit(sheet.seat, sheet.self, name)} onClose={close} />}
-      {sheet?.kind === 'settings' && <SettingsSheet {...common} night={night} code={recoveryCode.get(night.group_id)} onSubmit={saveSettings} onClose={close}
+      {sheet?.kind === 'settings' && <SettingsSheet {...common} night={night} code={recoveryCode.get(night.group_id)} ratioLocked={cashOuts.length > 0} onSubmit={saveSettings} onClose={close}
         onDelete={adminToken.get() ? () => setSheet({ kind: 'delete' }) : undefined} />}
       {sheet?.kind === 'delete' && <DeleteNightSheet {...common} night={night} onConfirm={deleteTable} onClose={() => setSheet({ kind: 'settings' })} />}
       {sheet?.kind === 'close' && <CloseEmptySheet {...common} onConfirm={closeEmpty} onClose={close} />}
-      {sheet?.kind === 'details' && <DetailsSheet data={{ night, players, seats, buyIns, counts }} onClose={close} />}
+      {sheet?.kind === 'details' && <DetailsSheet data={{ night, players, seats, buyIns, counts, cashOuts }} onClose={close}
+        onCancelLeave={isHost && !offline ? (c) => setSheet({ kind: 'unleave', cashOutId: c.id }) : undefined} />}
+      {sheet?.kind === 'return' && away && <ReturnSheet {...common} night={night} onClose={close} onConfirm={() => sit(sheet.seat, true, away.player.name)} />}
+      {sheet?.kind === 'unleave' && (() => {
+        const c = cashOuts.find((x) => x.id === sheet.cashOutId)
+        const p = c && people.find((x) => x.player.id === c.player_id)
+        if (!c || !p) return null
+        const back = !!p.seat.left_at && cashOuts.filter((x) => x.player_id === c.player_id).at(-1) === c
+        return <CancelLeaveSheet {...common} player={p.player} cashOut={c} back={back} onConfirm={() => undoLeave(c)} onClose={() => setSheet({ kind: 'details' })} />
+      })()}
       {sheet && sheetPerson && (() => {
         const back = () => { setNameError(null); setSheet({ kind: 'player', playerId: sheetPerson.player.id }) }
-        const go = (kind: 'amount' | 'rename' | 'remove') => () => setSheet({ kind, playerId: sheetPerson.player.id })
+        const go = (kind: 'amount' | 'rename' | 'remove' | 'leave') => () => setSheet({ kind, playerId: sheetPerson.player.id })
         switch (sheet.kind) {
           case 'player': return (
             <PlayerSheet {...common} rebuying={busy === 'rebuy'} night={night} person={sheetPerson} onClose={close}
               onRebuy={() => rebuy(sheetPerson.player.id, night.default_buyin_agorot, close)} onUndo={(b) => undo(sheetPerson.player, b)}
-              onOther={go('amount')} onRename={go('rename')} onRemove={go('remove')} />
+              onOther={go('amount')} onRename={go('rename')} onStandUp={go('leave')}
+              onRemove={cashOuts.some((c) => [c.player_id, c.pay_from, c.pay_to].includes(sheetPerson.player.id)) ? undefined : go('remove')} />
           )
           case 'amount': return <AmountSheet {...common} night={night} person={sheetPerson} onClose={back} onSubmit={(a) => rebuy(sheetPerson.player.id, a, close)} />
           case 'rename': return <RenameSheet {...common} person={sheetPerson} error={nameError} onEdit={() => setNameError(null)} onClose={back} onSubmit={(name) => rename(sheetPerson.player.id, name)} />
+          case 'confirm': return <ConfirmBuyInSheet {...common} night={night} person={sheetPerson} onClose={close} onConfirm={rebuySelf} />
+          case 'leave': return (
+            <LeaveSheet {...common} night={night} person={sheetPerson} cashOuts={cashOuts} onTable={bankChips} self={!isHost} onClose={isHost ? back : close}
+              others={people.filter((p) => p !== sheetPerson && p.buyIns.length > 0).map((p) => p.player)}
+              onSubmit={(chips, payment, net) => leave(sheetPerson.player, chips, payment, net)} />
+          )
           case 'remove': return <RemoveSheet {...common} person={sheetPerson} onClose={back} onConfirm={() => remove(sheetPerson.player)} />
         }
       })()}
@@ -371,7 +428,7 @@ function Table({ nightId }: { nightId: string }) {
 
 export const whatsapp = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`
 
-function Hint({ title, children }: { title: string; children: ReactNode }) {
+function Hint({ title, children }: { title: ReactNode; children: ReactNode }) {
   return <div className="hint"><strong>{title}</strong><span>{children}</span></div>
 }
 

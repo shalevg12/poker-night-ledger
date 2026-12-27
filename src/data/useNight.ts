@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { loadNight, type BuyIn, type Count, type Night, type NightData, type Player } from './api'
+import { loadNight, type BuyIn, type CashOut, type Count, type Night, type NightData, type Player } from './api'
 import { supabase } from './supabase'
 import { canManage } from './hostToken'
+import { chipsToAgorot } from '../domain/money'
 import type { Agorot, Chips } from '../domain/types'
 
 export type LastBuyIn = { id: string; playerId: string; agorot: Agorot; at: string }
@@ -9,7 +10,7 @@ type State = Omit<NightData, 'night'> & { night: Night | null; lastBuyIn?: LastB
 type Change = (s: State) => State
 type RowEvent = { eventType: string; new: unknown; old?: unknown }
 
-const EMPTY: State = { night: null, players: [], seats: [], buyIns: [], counts: [] }
+const EMPTY: State = { night: null, players: [], seats: [], buyIns: [], counts: [], cashOuts: [] }
 /** How often to re-read while live updates are down. */
 const POLL_MS = 10_000
 
@@ -38,7 +39,7 @@ export function useNight(nightId: string) {
       if (load !== lastLoad.current) return latest.current // a newer read is on its way
       const missed = changes.current.slice(from)
       changes.current = []
-      setS((prev) => withLastBuyIn(prev, missed.reduce((acc, c) => c(acc), { ...d, seats: d.seats ?? [] } as State)))
+      setS((prev) => withLastBuyIn(prev, missed.reduce((acc, c) => c(acc), { ...d, seats: d.seats ?? [], cashOuts: d.cashOuts ?? [] } as State)))
       setError(null)
       setOffline(false)
     } catch (e) {
@@ -90,6 +91,10 @@ export function useNight(nightId: string) {
         players: prev.players.filter((x) => x.id !== row.player_id),
       }))
     }
+    const onCashOut = (p: RowEvent) => {
+      if (p.eventType !== 'DELETE') void reload() // the seat changed with it
+      else apply((prev) => ({ ...prev, cashOuts: prev.cashOuts.filter((c) => c.id !== (p.old as CashOut).id) }))
+    }
     const onNight = (p: RowEvent) => {
       if (p.eventType !== 'DELETE') apply((prev) => ({ ...prev, night: p.new as Night }))
       else if ((p.old as Night).id === nightId) void reload() // deleted by the system admin
@@ -101,7 +106,7 @@ export function useNight(nightId: string) {
     const filter = `night_id=eq.${nightId}`
     const ch = sb.channel(`night:${nightId}`)
     // DELETE events can't be filtered and carry only the primary key.
-    for (const [table, handler] of [['buy_ins', onBuyIn], ['counts', onCount], ['night_players', onSeat]] as const) {
+    for (const [table, handler] of [['buy_ins', onBuyIn], ['counts', onCount], ['night_players', onSeat], ['cash_outs', onCashOut]] as const) {
       ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table, filter }, handler)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table, filter }, handler)
         .on('postgres_changes', { event: 'DELETE', schema: 'public', table }, handler)
@@ -146,8 +151,13 @@ export function useNight(nightId: string) {
     return () => { void sb.removeChannel(ch) }
   }, [groupId, nightId, apply])
 
-  const bankAgorot = useMemo(() => s.buyIns.reduce((t, b) => t + b.agorot, 0), [s.buyIns])
-  const bankChips: Chips = s.night ? (bankAgorot * s.night.ratio) / 100 : 0
+  // What is on the table now: everything bought, less what players left with.
+  const { bankAgorot, bankChips } = useMemo((): { bankAgorot: Agorot; bankChips: Chips } => {
+    if (!s.night) return { bankAgorot: 0, bankChips: 0 }
+    const bought = s.buyIns.reduce((t, b) => t + b.agorot, 0)
+    const bankChips = (bought * s.night.ratio) / 100 - s.cashOuts.reduce((t, c) => t + c.chips, 0)
+    return { bankChips, bankAgorot: chipsToAgorot(bankChips, s.night.ratio) }
+  }, [s.night, s.buyIns, s.cashOuts])
   const isHost = !!s.night && canManage(s.night.group_id)
 
   return { ...s, isHost, bankAgorot, bankChips, loading, error, offline, reload }

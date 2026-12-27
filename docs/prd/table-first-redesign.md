@@ -69,7 +69,7 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 - **"ערב חדש"** in the leaderboard (admin only) opens a new, empty table with the defaults from section 2, like everywhere else in the app. A guest sees "יש לי קוד שחזור למנהל" there instead, which moves the management to their phone.
 
 ### 9. Payments, re-buy confirmation and leaving the table
-*Added 2026-12-27. Status: waiting for approval, not built yet.*
+*Added 2026-12-27.*
 
 **No cash box.** All money moves by Bit, directly between players. The app only records it. Wording that says "קופה" changes to "על השולחן": the felt shows the chips that are on the table now.
 
@@ -77,14 +77,14 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 
 **Leaving.** A player has "לקום" for themselves only. The admin has "להקים" in every player's sheet.
 1. *Chips:* how many the player has, from 0 up to the chips on the table. The app shows the profit or loss against their buy-ins.
-2. *"כבר העברתם כסף?"* Default "לא, נתחשבן בסוף הערב". Otherwise "העברתי בביט ל..." (when they owe) or "קיבלתי בביט מ..." (when they are owed), with one player and an amount, up to the full sum. Skipped when nothing is owed either way.
+2. *"כבר העברתם כסף?"* Default "לא, נתחשבן בסוף הערב". Otherwise "העברתי בביט ל..." (when they owe) or "קיבלתי בביט מ..." (when they are owed), with one player and an amount, up to the full sum. Skipped when nothing is owed either way. The full amount is filled in, and can be lowered.
 
-**Approval.** A player's "לקום" is a request: nothing changes until the admin approves. Meanwhile the player sees "מחכים לאישור המנהל" with "ביטול הבקשה", and can't re-buy. The admin approves or rejects. "להקים" by the admin takes effect at once. The count can't start while a request is waiting.
+**No approval.** Leaving takes effect at once, whoever does it: this is a game between friends. The admin can cancel a leave.
 
 **After leaving.** The seat is free, the buy-ins stay, and the chips leave the table. The player is listed under "קמו מהשולחן" in the table details.
-- **Coming back** is a new buy-in; the earlier result is kept. It can be done from the same phone ("+" on a free seat), or by the admin seating the same name.
-- **"ביטול קימה"** (admin, while the night isn't closed) undoes one recorded by mistake, including its payment.
-- **"הסרה"** stays for mistakes only: it erases the player's buy-ins from the night. It isn't offered for someone who left or is part of a payment (cancel the leave first).
+- **Coming back** is a new buy-in; the earlier result is kept. It can be done from the same phone ("+" on a free seat, then a confirmation), or by the admin seating the same name.
+- **"ביטול קימה"** (admin, while the night isn't closed) undoes one recorded by mistake, including its payment. It's in the table details, and asks first.
+- **"הסרה"** stays for mistakes only: it erases the player's buy-ins from the night. It isn't offered for someone who left or is part of a payment (cancel the leave first). A buy-in whose chips already left with someone can't be undone.
 - The chip ratio can't be changed once someone has left.
 
 **Count.** Only players at the table are counted. The night balances when their chips plus the chips that left with others equal all chips bought. If it doesn't, the admin can cancel a leave and record it again.
@@ -114,8 +114,8 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 | Seat someone via "+" | ✅ anyone | ✅ themselves only |
 | Re-buy | ✅ anyone, any amount | ✅ themselves, default amount |
 | Undo buy-in, remove or rename player | ✅ | ❌ |
-| Leave the table | ✅ anyone ("להקים") | ✅ themselves, with admin approval |
-| Cancel a leave | ✅ | ❌ (only their own waiting request) |
+| Leave the table | ✅ anyone ("להקים") | ✅ themselves |
+| Cancel a leave | ✅ | ❌ |
 | End game | ✅ | ❌ |
 | View table and details | ✅ | ✅ |
 

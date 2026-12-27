@@ -16,6 +16,7 @@ const base = {
   night: { id: 'n1', group_id: 'g', name: 'ערב חמישי', ratio: 10, default_buyin_agorot: 5000, ends_at: null, status: 'closed', created_at: '2026-12-21T18:00:00Z' },
   players: [pl('shalev', 'שלו', 0), pl('dani', 'דני', 1), pl('avi', 'אבי', 2), pl('yossi', 'יוסי', 3)],
   buyIns: [bi('1', 'shalev', 10000), bi('2', 'dani', 10000), bi('3', 'avi', 10000), bi('4', 'yossi', 5000)],
+  seats: [], cashOuts: [],
   counts: [cnt('shalev', 1300), cnt('yossi', 900), cnt('avi', 800), cnt('dani', 500)],
   isHost: false, loading: false, error: null,
 }
@@ -97,5 +98,25 @@ describe('Settlement', () => {
   it('says so when nobody played', () => {
     setup({ players: [], buyIns: [], counts: [] })
     expect(screen.getByText('אף אחד לא שיחק בו')).toBeInTheDocument()
+  })
+})
+
+describe('Settlement, someone left early', () => {
+  const left = (chips: number, pay: [string, string, number] | null) => ({ id: 'c', night_id: 'n1', player_id: 'dani', chips, pay_from: pay?.[0] ?? null, pay_to: pay?.[1] ?? null, pay_agorot: pay?.[2] ?? null, created_at: '' })
+  const seats = [{ player_id: 'dani', seat_index: null, joined_at: '', left_at: 'x' }]
+  const counts = base.counts.filter((c) => c.player_id !== 'dani')
+
+  it('offsets what was already paid and lists it', () => {
+    setup({ seats, counts, cashOuts: [left(500, ['dani', 'yossi', 4000])] })
+    expect(screen.getByTestId('paid')).toHaveTextContent('₪40')
+    expect(screen.getAllByTestId('transfer').map((e) => e.textContent)).toEqual([expect.stringContaining('₪10'), expect.stringContaining('₪20')])
+    expect(screen.getAllByTestId('result')).toHaveLength(4)
+    expect(screen.getByText(/קמו לפני הסוף/)).toHaveTextContent('דני')
+    expect(decodeURIComponent(screen.getByRole('link', { name: /שיתוף/ }).getAttribute('href')!)).toContain('כבר הועבר בביט:\nדני ← יוסי ₪40')
+  })
+  it('an even night can still have money to give back', () => {
+    setup({ seats, counts: [cnt('shalev', 1000), cnt('avi', 1000), cnt('yossi', 500)], cashOuts: [left(1000, ['dani', 'yossi', 4000])] })
+    expect(screen.getByRole('heading', { name: 'ערב מאוזן' })).toBeInTheDocument()
+    expect(screen.getByTestId('transfer')).toHaveTextContent('₪40')
   })
 })

@@ -5,7 +5,7 @@ import { errorCode } from '../data/errors'
 import { adminToken } from '../data/hostToken'
 import { myTables, newTable } from '../data/tables'
 import { useNight } from '../data/useNight'
-import { computeResults, minimizeTransfers, shareText } from '../domain/settlement'
+import { chipsTaken, computeResults, minimizeTransfers, paymentsOf, shareText, type Transfer } from '../domain/settlement'
 import { FeltMessage, initial, LoadingScene, NO_SEATS, Scene } from '../table/Scene'
 import { Scroller } from '../table/Scroller'
 import { DeleteNightSheet } from '../table/sheets'
@@ -21,7 +21,7 @@ export function Settlement() {
   const { nightId = '' } = useParams()
   const nav = useNavigate()
   const from = (useLocation().state as { from?: string } | null)?.from
-  const { night, players, buyIns, counts, loading, error, reload } = useNight(nightId)
+  const { night, players, seats, buyIns, counts, cashOuts, loading, error, reload } = useNight(nightId)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -35,24 +35,35 @@ export function Settlement() {
 
   const data = useMemo(() => {
     if (!night) return null
-    const countMap: Record<string, number> = {}
-    for (const c of counts) countMap[c.player_id] = c.chips
-    const results = computeResults(night.ratio, players.map((p) => ({ id: p.id, name: p.name })), buyIns.map((b) => ({ playerId: b.player_id, agorot: b.agorot })), countMap)
-    const transfers = minimizeTransfers(results)
+    const results = computeResults(night.ratio, players.map((p) => ({ id: p.id, name: p.name })), buyIns.map((b) => ({ playerId: b.player_id, agorot: b.agorot })), chipsTaken(counts, cashOuts))
+    const paid = paymentsOf(cashOuts)
+    const transfers = minimizeTransfers(results, paid)
     const dateLabel = new Date(night.created_at).toLocaleDateString('he-IL')
-    return { results, transfers, text: shareText(night.name, dateLabel, results, transfers) }
-  }, [night, players, buyIns, counts])
+    return { results, transfers, paid, text: shareText(night.name, dateLabel, results, transfers, paid) }
+  }, [night, players, buyIns, counts, cashOuts])
 
   if (loading) return <LoadingScene />
   if (error) return <main className="table-screen"><Scene seats={NO_SEATS}><FeltMessage title="השולחן לא נמצא">בקשו מהמנהל לשלוח את הקישור שוב</FeltMessage></Scene></main>
   if (!night || !data) return <OfflineScene onRetry={reload} />
   if (night.status !== 'closed') return <LoadingScene />
 
-  const { results, transfers, text } = data
+  const { results, transfers, paid, text } = data
   const top = results[0]?.net ?? 0
   const winners = results.filter((r) => top > 0 && r.net === top)
   const player = (id: string) => players.find((p) => p.id === id)
   const face = (id: string, size: number, glow = false) => <Avatar initial={initial(player(id)?.name ?? '')} colorIndex={player(id)?.color_index ?? 0} size={size} glow={glow} />
+
+  const gone = players.filter((p) => seats.find((x) => x.player_id === p.id)?.left_at)
+  const transferRow = (t: Transfer, testId: string, key: string) => (
+    <li key={key} className="card-row transfer" data-testid={testId}>
+      <bdi className="strong ellipsis">{player(t.from)?.name}</bdi>
+      {face(t.from, 34)}
+      <span role="img" aria-label="תשלום אל"><Icon name="arrow-left" /></span>
+      {face(t.to, 34)}
+      <bdi className="strong ellipsis">{player(t.to)?.name}</bdi>
+      <span className="amount"><Money agorot={t.amount} /></span>
+    </li>
+  )
 
   async function next() {
     setBusy(true)
@@ -92,7 +103,8 @@ export function Settlement() {
   const erase = adminToken.get() && <Button kind="danger" className="full" disabled={busy} onClick={() => setDeleting(true)}>מחיקת השולחן</Button>
   const sheet = deleting && <DeleteNightSheet night={night} busy={busy} offline={false} onConfirm={remove} onClose={() => setDeleting(false)} />
 
-  if (winners.length === 0) {
+  // Even at the end, but an earlier payment can still have to go back.
+  if (winners.length === 0 && paid.length === 0) {
     return (
       <main className="table-screen">
         <Scene seats={[]}>
@@ -114,27 +126,26 @@ export function Settlement() {
     <DimScreen dock={dock}>
       <Scroller inline />
       <section className="winner">
+        {winners.length === 0 ? <h1>ערב מאוזן</h1> : <>
         <Icon name="crown" />
         <div className="winner-faces">{winners.map((w) => <span key={w.playerId}>{face(w.playerId, 76, true)}</span>)}</div>
         <h1>המקום הראשון: {winners.map((w, i) => <Fragment key={w.playerId}>{i > 0 && (i === winners.length - 1 ? ' ו' : ', ')}<bdi>{w.name}</bdi></Fragment>)}</h1>
         <div className="winner-amount win"><Money agorot={top} signed /></div>
+        </>}
       </section>
 
       <section>
         <h2 className="section-title">מי משלם למי</h2>
-        <ul className="stack-list">
-          {transfers.map((t) => (
-            <li key={`${t.from}-${t.to}`} className="card-row transfer" data-testid="transfer">
-              <bdi className="strong ellipsis">{player(t.from)?.name}</bdi>
-              {face(t.from, 34)}
-              <span role="img" aria-label="תשלום אל"><Icon name="arrow-left" /></span>
-              {face(t.to, 34)}
-              <bdi className="strong ellipsis">{player(t.to)?.name}</bdi>
-              <span className="amount"><Money agorot={t.amount} /></span>
-            </li>
-          ))}
-        </ul>
+        {transfers.length > 0 ? <ul className="stack-list">{transfers.map((t) => transferRow(t, 'transfer', `${t.from}-${t.to}`))}</ul>
+          : <p className="sheet-text muted">הכול כבר הועבר</p>}
       </section>
+
+      {paid.length > 0 && (
+        <section>
+          <h2 className="section-title">כבר הועבר בביט</h2>
+          <ul className="stack-list">{paid.map((t, i) => transferRow(t, 'paid', String(i)))}</ul>
+        </section>
+      )}
 
       <section>
         <h2 className="section-title">איך כל אחד סיים</h2>
@@ -147,6 +158,7 @@ export function Settlement() {
             </li>
           ))}
         </ul>
+        {gone.length > 0 && <p className="small muted">קמו לפני הסוף: {gone.map((p, i) => <Fragment key={p.id}>{i > 0 && ', '}<bdi>{p.name}</bdi></Fragment>)}</p>}
       </section>
       {leaderboard}
       {erase}

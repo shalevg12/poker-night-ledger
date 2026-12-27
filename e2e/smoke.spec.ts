@@ -74,10 +74,43 @@ test('full night: open on a table, seat, invite, re-buy, undo, count, settle', a
   // The admin's phone follows.
   await expect(page.getByTestId('bank')).toHaveText('₪350', { timeout: 15_000 })
 
+  // They leave losing ₪20 with half of it paid, the admin's phone follows, and the admin cancels it.
+  await guest.getByRole('button', { name: 'לקום', exact: true }).click()
+  await guest.getByLabel('כמה ז׳יטונים יש לך?').fill('300')
+  await expect(guest.getByText('הפסד ₪20')).toBeVisible()
+  await guest.getByRole('button', { name: 'המשך' }).click()
+  await guest.getByRole('button', { name: 'העברתי בביט ל...' }).click()
+  await guest.getByRole('button', { name: 'שלו', exact: true }).click()
+  await guest.getByLabel('כמה? (₪)').fill('10')
+  await guest.getByRole('button', { name: 'לקום מהשולחן' }).click()
+  await expect(guest.getByText(/כדי לחזור עם כניסה חדשה/)).toBeVisible()
+  await expect(page.getByTestId('bank')).toHaveText('₪320', { timeout: 15_000 })
+  await page.getByRole('button', { name: /פרטי השולחן/ }).click()
+  await page.getByRole('button', { name: 'ביטול הקימה של יוסי' }).click()
+  await page.getByRole('button', { name: 'ביטול הקימה', exact: true }).click()
+  await expect(page.getByText('קמו מהשולחן')).toHaveCount(0)
+  await page.getByRole('button', { name: 'סגירה' }).click()
+  await expect(page.getByTestId('bank')).toHaveText('₪350')
+
+  // This time for real, then back on another chair with a new buy-in, asked before added.
+  await expect(guest.getByRole('button', { name: 'עוד ₪50 ליוסי' })).toBeVisible({ timeout: 15_000 })
+  await guest.getByRole('button', { name: 'לקום', exact: true }).click()
+  await guest.getByLabel('כמה ז׳יטונים יש לך?').fill('300')
+  await guest.getByRole('button', { name: 'המשך' }).click()
+  await guest.getByRole('button', { name: 'העברתי בביט ל...' }).click()
+  await guest.getByRole('button', { name: 'שלו', exact: true }).click()
+  await guest.getByRole('button', { name: 'לקום מהשולחן' }).click()
+  await guest.getByRole('button', { name: 'כיסא 8 פנוי' }).click()
+  await guest.getByRole('button', { name: /כניסה חדשה של/ }).click()
+  await guest.getByRole('button', { name: 'עוד ₪50 ליוסי' }).click()
+  await expect(guest.getByText('סך הכול הכניסות שלך יהיו ₪150')).toBeVisible()
+  await guest.getByRole('button', { name: 'ביטול', exact: true }).click()
+  await expect(page.getByTestId('bank')).toHaveText('₪370', { timeout: 15_000 })
+
   // Count: 40 short, then balanced.
   await page.getByRole('button', { name: 'סיום' }).click()
   await page.getByLabel('ז׳יטונים של שלו').fill('1300')
-  await page.getByLabel('ז׳יטונים של יוסי').fill('900')
+  await page.getByLabel('ז׳יטונים של יוסי').fill('1100')
   await page.getByLabel('ז׳יטונים של דני').fill('500')
   await page.getByLabel('ז׳יטונים של אבי').fill('760')
   await expect(page.getByText('חסרים 40 ז׳יטונים. ספרו שוב לפני שסוגרים')).toBeVisible()
@@ -89,7 +122,9 @@ test('full night: open on a table, seat, invite, re-buy, undo, count, settle', a
   // Settlement on both phones.
   for (const p of [page, guest]) {
     await expect(p.getByRole('heading', { name: 'המקום הראשון: יוסי' })).toBeVisible({ timeout: 15_000 })
-    await expect(p.getByTestId('transfer')).toHaveCount(3)
+    // Results 40, 30, -50, -20. The ₪20 that יוסי paid שלו leaves 60 and 10 to receive.
+    await expect(p.getByTestId('paid')).toHaveText(/יוסי.*שלו.*₪20/)
+    await expect(p.getByTestId('transfer')).toHaveText([/דני.*יוסי.*₪50/, /אבי.*יוסי.*₪10/, /אבי.*שלו.*₪10/])
   }
 
   // The next table. The ended one left the scroller and is reached through the leaderboard.
