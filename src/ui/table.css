@@ -56,10 +56,10 @@ span.seat { cursor: default; }
 .bank-amount { font: 900 34px/38px var(--font-display); color: var(--gold-soft); }
 .bank-chips { font-size: 14px; line-height: 20px; color: var(--text-primary); white-space: nowrap; }
 
-.felt-message { position: absolute; top: 43.6%; left: 50%; width: 190px; transform: translateX(-50%); text-align: center; }
+.felt-message { position: absolute; top: 43.6%; left: 50%; width: 230px; transform: translateX(-50%); text-align: center; }
 .felt-message.low { top: 45.8%; }
 .felt-message h2 { font: 900 26px/32px var(--font-display); color: var(--gold-soft); }
-.felt-message p { margin-top: 4px; text-wrap: balance; font-size: 14px; line-height: 20px; }
+.felt-message p { max-width: 190px; margin: 4px auto 0; text-wrap: balance; font-size: 14px; line-height: 20px; }
 .even-bank { position: absolute; top: 36.95%; left: 50%; width: 92px; transform: translateX(-50%); }
 
 .loading-chip { width: 44px; left: 50%; top: 44.9%; }
