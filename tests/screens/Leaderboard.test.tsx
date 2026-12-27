@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom'
 
-vi.mock('../../src/data/api', () => ({ loadGroupHistory: vi.fn(), claimHost: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(), loadGroup: vi.fn() }))
-import { claimHost, createNight, loadGroupHistory } from '../../src/data/api'
+vi.mock('../../src/data/api', () => ({ loadGroupHistory: vi.fn(), claimHost: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(), loadActiveNights: vi.fn().mockResolvedValue([]) }))
+import { claimHost, createNight, loadActiveNights, loadGroupHistory } from '../../src/data/api'
 import { hostToken, myGroups } from '../../src/data/hostToken'
 import { Leaderboard } from '../../src/screens/Leaderboard'
 
@@ -64,6 +64,14 @@ describe('Leaderboard', () => {
     await screen.findByTestId('podium')
     fireEvent.click(screen.getByRole('button', { name: 'ערבים' }))
     expect(screen.getByRole('link', { name: /ערב א/ })).toHaveAttribute('href', '/n/n1/settle')
+  })
+
+  it('shows the active tables, and no night that ended empty', async () => {
+    vi.mocked(loadActiveNights).mockResolvedValueOnce([{ ...night('n5', 'אול אין'), status: 'open', created_at: new Date().toISOString() }] as never)
+    setup(four, [bi('n1', 'a', 10000)], [cnt('n1', 'a', 1000)])
+    expect(await screen.findByRole('button', { name: /אול אין/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'ערבים' }))
+    expect(screen.getAllByRole('link')).toHaveLength(1)
   })
 
   it('an ended night knows the table to go back to', async () => {

@@ -15,6 +15,13 @@ export function countdownLabel(endsAt: Date, now: Date = new Date()): string | n
   return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`
 }
 
+const ACTIVE_MS = 24 * 3600_000
+
+/** Open or being counted, and opened in the last 24 hours. An older one was forgotten. */
+export function isActive(night: { status: string; created_at: string }, now: Date = new Date()): boolean {
+  return night.status !== 'closed' && now.getTime() - Date.parse(night.created_at) < ACTIVE_MS
+}
+
 /** "20:41" in the phone's time zone. */
 export function clock(iso: string): string {
   const d = new Date(iso)

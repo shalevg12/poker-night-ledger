@@ -76,12 +76,12 @@ export function FeltMessage({ title, children, low }: { title: string; children:
   )
 }
 
-export function LoadingScene() {
+export function LoadingScene({ label = 'פותחים שולחן…' }: { label?: string }) {
   return (
     <main className="table-screen" aria-busy="true">
       <Scene seats={NO_SEATS}>
         <img className="loading-chip" src="/assets/table/stack1.png" alt="" />
-        <div className="loading-pill" role="status">פותחים שולחן…</div>
+        <div className="loading-pill" role="status">{label}</div>
       </Scene>
     </main>
   )

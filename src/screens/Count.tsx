@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { setCount, setNightStatus } from '../data/api'
+import { forgetActiveTables } from '../data/activeTables'
 import { errorCode } from '../data/errors'
 import { useNight } from '../data/useNight'
 import { countStatus } from '../domain/count'
 import { chipsToAgorot, formatChips } from '../domain/money'
 import { peopleOf } from '../table/people'
+import { Scroller } from '../table/Scroller'
 import { FeltMessage, initial, LoadingScene, NO_SEATS, Scene } from '../table/Scene'
 import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
@@ -118,6 +120,7 @@ export function Count() {
     if (!st.balanced) return
     void write(async () => {
       await setNightStatus(nightId, 'closed')
+      forgetActiveTables()
       nav(`/n/${nightId}/settle`, { replace: true })
     })
   }
@@ -141,6 +144,7 @@ export function Count() {
     <DimScreen pinned dock={isHost && !keyboard.open && (
       <Button icon={st.balanced ? 'check' : undefined} disabled={!st.balanced || offline} loading={busy} onClick={finish}>סגירת הערב</Button>
     )}>
+      {!keyboard.open && <Scroller inline current={night} leaderboard={{ groupId: night.group_id, from: nightId }} />}
       <header className="dim-head">
         <div className="grow">
           <h1>{isHost ? 'ספירת ז׳יטונים' : 'סופרים ז׳יטונים'}</h1>

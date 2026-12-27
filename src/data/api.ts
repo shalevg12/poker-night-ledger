@@ -177,9 +177,10 @@ export async function loadNight(nightId: string): Promise<NightData> {
   return { night, players: pl.data ?? [], seats, buyIns: bi.data ?? [], counts: co.data ?? [] }
 }
 
-export async function loadNights(ids: string[]): Promise<Night[]> {
-  if (ids.length === 0) return []
-  const { data, error } = await supabase().from('nights').select('*').in('id', ids)
+/** Everyone's tables that haven't ended, newest first. The caller drops those older than a day (see isActive). */
+export async function loadActiveNights(): Promise<Night[]> {
+  const since = new Date(Date.now() - 25 * 3600_000).toISOString() // an hour of slack for a phone's clock
+  const { data, error } = await supabase().from('nights').select('*').in('status', ['open', 'counting']).gte('created_at', since).order('created_at', { ascending: false })
   if (error) throw new Error(error.message)
   return data
 }

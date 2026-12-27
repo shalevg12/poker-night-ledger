@@ -95,7 +95,7 @@ await supabase.rpc('update_night_settings', { p_host_token, p_night_id, p_ratio:
 const { data: code } = await supabase.rpc('get_invite_code', { p_host_token, p_night_id })
 ```
 
-Auto-created table: `create_group(name, [])`, then `create_night` with ratio `10`, buy-in `5000`, `p_ends_at: null` and `p_player_ids: []`.
+New table with the defaults: `create_group(name, [])`, then `create_night` with ratio `10`, buy-in `5000`, `p_ends_at: null` and `p_player_ids: []`.
 
 ## Participant RPCs
 

@@ -6,9 +6,10 @@ vi.mock('../../src/data/useNight', () => ({ useNight: vi.fn() }))
 vi.mock('../../src/data/api', () => ({
   addBuyIn: vi.fn(), setNightStatus: vi.fn(), seatPlayer: vi.fn(), seatSelf: vi.fn(), selfBuyIn: vi.fn(), undoBuyIn: vi.fn(),
   removePlayerFromNight: vi.fn(), renamePlayer: vi.fn(), renameNight: vi.fn(), updateNightSettings: vi.fn(),
-  inviteUrl: vi.fn(), loadNight: vi.fn(), loadNights: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(), loadGroup: vi.fn(),
+  inviteUrl: vi.fn(), loadNight: vi.fn(), loadActiveNights: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(),
 }))
 import * as api from '../../src/data/api'
+import { forgetActiveTables } from '../../src/data/activeTables'
 import { hostToken, recoveryCode } from '../../src/data/hostToken'
 import { participantSeat } from '../../src/data/participantSeat'
 import { myTables } from '../../src/data/tables'
@@ -18,7 +19,7 @@ import { LiveTable } from '../../src/screens/LiveTable'
 const pl = (id: string, name: string, i: number) => ({ id, group_id: 'g', name, color_index: i })
 const bi = (id: string, player_id: string, agorot: number, created_at = '2026-12-21T19:00:00Z') => ({ id, night_id: 'n1', player_id, agorot, created_at })
 const seat = (player_id: string, seat_index: number | null) => ({ player_id, seat_index, joined_at: '2026-12-21T18:30:00Z' })
-const night = { id: 'n1', group_id: 'g', name: 'ליל האסים', ratio: 10, default_buyin_agorot: 5000, ends_at: null as string | null, status: 'open', created_at: '2026-12-21T18:00:00Z' }
+const night = { id: 'n1', group_id: 'g', name: 'ליל האסים', ratio: 10, default_buyin_agorot: 5000, ends_at: null as string | null, status: 'open', created_at: new Date(Date.now() - 3600_000).toISOString() }
 const reload = vi.fn()
 const base = {
   night,
@@ -35,6 +36,7 @@ function setup(over: Record<string, unknown> = {}, url = '/n/n1') {
   return render(
     <MemoryRouter initialEntries={[url]}>
       <Routes>
+        <Route path="/" element={<div>home</div>} />
         <Route path="/n/:nightId" element={<LiveTable />} />
         <Route path="/n/:nightId/count" element={<div>count</div>} />
         <Route path="/g/g/leaderboard" element={<LeaderboardStub />} />
@@ -53,7 +55,8 @@ beforeEach(() => {
   vi.resetAllMocks()
   for (const f of Object.values(api)) vi.mocked(f as () => Promise<unknown>).mockResolvedValue(undefined)
   reload.mockResolvedValue(undefined)
-  vi.mocked(api.loadNights).mockResolvedValue([])
+  vi.mocked(api.loadActiveNights).mockResolvedValue([])
+  forgetActiveTables()
   vi.mocked(api.inviteUrl).mockResolvedValue('https://app.test/n/n1?i=code')
 })
 
@@ -86,11 +89,11 @@ describe('LiveTable, everyone', () => {
     expect(dialog().getByText('רון')).toBeInTheDocument()
     expect(dialog().getAllByRole('listitem')[3]).toHaveTextContent('₪50 + ₪20')
   })
-  it('a broken link offers a table of your own and is forgotten', () => {
+  it('a broken link leads to the active tables and is forgotten', () => {
     myTables.put(night as never)
     setup({ night: null, error: new Error('not_found') })
     expect(screen.getByText('השולחן לא נמצא')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /פתיחת שולחן משלי/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'לשולחנות הפעילים' })).toBeEnabled()
     expect(myTables.list()).toEqual([])
   })
 })
@@ -205,11 +208,7 @@ describe('LiveTable, admin', () => {
     expect(href).toContain('https://app.test/n/n1?i=code')
     expect(href).not.toContain('SECRET-HOST-TOKEN')
   })
-  it('סיום moves to the count; it is off while nobody sits', async () => {
-    const { unmount } = setup({ players: [], seats: [], buyIns: [], bankAgorot: 0, bankChips: 0 })
-    expect(screen.getByText('השולחן מוכן')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'סיום' })).toBeDisabled()
-    unmount()
+  it('סיום moves to the count', async () => {
     setup()
     click('סיום')
     expect(await screen.findByText('count')).toBeInTheDocument()
@@ -226,20 +225,36 @@ describe('LiveTable, admin', () => {
     click('ניסיון נוסף')
     expect(reload).toHaveBeenCalled()
   })
-  it('the scroller names the active tables and leaves out the ended ones', () => {
+  it("the scroller names everyone's active tables, whatever this phone remembers", async () => {
     myTables.put({ ...night, id: 'ended', name: 'פוקר של שישי', status: 'closed' } as never)
-    myTables.put({ ...night, id: 'counted', name: 'הבלוף הגדול', status: 'counting' } as never)
-    myTables.put({ ...night, id: 'other', name: 'אול אין' } as never)
+    vi.mocked(api.loadActiveNights).mockResolvedValue([
+      night, { ...night, id: 'counted', group_id: 'x', name: 'הבלוף הגדול', status: 'counting' },
+      { ...night, id: 'forgotten', name: 'נשכח', created_at: new Date(Date.now() - 25 * 3600_000).toISOString() },
+    ] as never)
     setup()
-    const tokens = within(screen.getByRole('navigation', { name: 'השולחנות שלי' })).getAllByRole('button', { name: /פרטי השולחן/ })
-    expect(tokens.map((t) => t.textContent).sort()).toEqual(['אול אין', 'הבלוף הגדול', 'ליל האסים'])
+    await screen.findByRole('button', { name: /הבלוף הגדול/ })
+    const tokens = within(screen.getByRole('navigation', { name: 'שולחנות פעילים' })).getAllByRole('button', { name: /פרטי השולחן/ })
+    expect(tokens.map((t) => t.textContent).sort()).toEqual(['הבלוף הגדול', 'ליל האסים'])
   })
-  it('a table that ended meanwhile leaves the scroller', async () => {
-    myTables.put({ ...night, id: 'other', name: 'אול אין' } as never)
-    vi.mocked(api.loadNights).mockResolvedValue([{ ...night, id: 'other', name: 'אול אין', status: 'closed' }] as never)
-    setup()
-    expect(screen.getByRole('button', { name: /אול אין/ })).toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByRole('button', { name: /אול אין/ })).toBeNull())
+  it('closes an empty table after asking, and goes home without a settlement', async () => {
+    setup({ players: [], seats: [], buyIns: [], bankAgorot: 0, bankChips: 0 })
+    click('סיום')
+    expect(api.setNightStatus).not.toHaveBeenCalled()
+    click('סגירת השולחן')
+    expect(await screen.findByText('home')).toBeInTheDocument()
+    expect(api.setNightStatus).toHaveBeenCalledExactlyOnceWith('n1', 'closed')
+  })
+  it('someone sitting down while it is being closed sends the admin to count', async () => {
+    vi.mocked(api.setNightStatus).mockRejectedValue(new Error('unbalanced'))
+    setup({ players: [], seats: [], buyIns: [], bankAgorot: 0, bankChips: 0 })
+    click('סיום')
+    click('סגירת השולחן')
+    expect(await screen.findByRole('alert')).toHaveTextContent('צריך לספור')
+    expect(reload).toHaveBeenCalled()
+  })
+  it('whoever watches an empty table that is closed goes home', () => {
+    setup({ night: { ...night, status: 'closed' }, seats: [], isHost: false })
+    expect(screen.getByText('home')).toBeInTheDocument()
   })
   it('the leaderboard is told which table to come back to', () => {
     setup()
@@ -261,6 +276,7 @@ describe('LiveTable, guest', () => {
   it('without an invite there is nothing to press but the details', () => {
     setup(guest)
     expect(plusSeats()).toHaveLength(0)
+    expect(screen.getByText('כדי להתיישב, בקשו מהמנהל קישור הזמנה')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /סיום|הגדרות|עוד/ })).toBeNull()
     expect(api.inviteUrl).not.toHaveBeenCalled()
   })

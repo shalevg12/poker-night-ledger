@@ -136,6 +136,19 @@ export function RemoveSheet({ person, onConfirm, onClose, busy, offline }: Commo
   )
 }
 
+/** Ending a table nobody sat at: there is nothing to count. */
+export function CloseEmptySheet({ onConfirm, onClose, busy, offline }: Common & { onConfirm: () => void }) {
+  return (
+    <Sheet title="לסגור את השולחן?" sub="אין בו שחקנים, אז אין מה לספור" onClose={onClose}>
+      <p className="sheet-text">אי אפשר לפתוח אותו שוב אחרי הסגירה.</p>
+      <div className="row even">
+        <Button disabled={busy || offline} loading={busy} onClick={onConfirm}>סגירת השולחן</Button>
+        <Button kind="ghost" onClick={onClose}>ביטול</Button>
+      </div>
+    </Sheet>
+  )
+}
+
 export type Settings = { name: string; ratio: number; defaultBuyinAgorot: number; endsAt: Date | null }
 
 /** 16 */

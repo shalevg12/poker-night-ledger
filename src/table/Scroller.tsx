@@ -1,24 +1,44 @@
 import { useEffect, useRef } from 'react'
-import type { MyTable } from '../data/tables'
+import { useNavigate } from 'react-router-dom'
+import { useActiveTables } from '../data/activeTables'
+import type { Night } from '../data/api'
+import { isActive } from '../domain/time'
 import { Icon } from '../ui/Icon'
 
-/** The active tables this phone opened or joined, by name: newest at the physical left, the one on screen in gold. Ended ones live in the leaderboard. */
-export function Scroller({ tables, activeId, onOpen, onLeaderboard }: {
-  tables: MyTable[]
-  activeId: string
-  onOpen: (t: MyTable) => void
-  onLeaderboard: () => void
+/**
+ * Everyone's active tables, by name: newest at the physical left, the one on screen in gold.
+ * Ended ones live in the leaderboard, behind the crown.
+ */
+export function Scroller({ current, onCurrent, leaderboard, inline }: {
+  /** The night on screen: shown as it is here, without waiting for the list. */
+  current?: Night
+  onCurrent?: () => void
+  /** The crown. Left out where the page has another way there. `from` is the table to come back to. */
+  leaderboard?: { groupId: string; from?: string }
+  /** In the flow of a page, rather than over the table. */
+  inline?: boolean
 }) {
+  const nav = useNavigate()
+  const { nights } = useActiveTables()
+  const tables = [...(nights ?? []).filter((n) => n.id !== current?.id), ...(current ? [current] : [])]
+    .filter((n) => isActive(n))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
   const active = useRef<HTMLButtonElement>(null)
+  const activeId = current?.id
   useEffect(() => { active.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) }, [activeId])
+  if (!leaderboard && tables.length === 0) return null
   return (
-    <nav className="scroller" aria-label="השולחנות שלי" dir="ltr">
-      <button type="button" className="token leaderboard" aria-label="טבלת הדירוג" onClick={onLeaderboard}><span><Icon name="crown" /></span></button>
-      {tables.filter((t) => t.status !== 'closed').map((t) => {
+    <nav className={inline ? 'scroller inline' : 'scroller'} aria-label="שולחנות פעילים" dir="ltr">
+      {leaderboard && (
+        <button type="button" className="token leaderboard" aria-label="טבלת הדירוג"
+          onClick={() => nav(`/g/${leaderboard.groupId}/leaderboard`, { state: { from: leaderboard.from } })}><span><Icon name="crown" /></span></button>
+      )}
+      {tables.map((t) => {
         const on = t.id === activeId
         return (
           <button key={t.id} ref={on ? active : undefined} type="button" className={on ? 'token active' : 'token'}
-            aria-current={on ? 'true' : undefined} aria-label={`פרטי השולחן ${t.name}`} onClick={() => onOpen(t)}>
+            aria-current={on ? 'true' : undefined} aria-label={`פרטי השולחן ${t.name}`}
+            onClick={() => (on ? onCurrent?.() : nav(`/n/${t.id}`, { state: { details: true } }))}>
             <span><bdi>{t.name}</bdi></span>
           </button>
         )

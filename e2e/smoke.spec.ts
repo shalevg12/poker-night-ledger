@@ -13,8 +13,9 @@ async function seat(page: Page, chair: number, name: string) {
 }
 
 test('full night: open on a table, seat, invite, re-buy, undo, count, settle', async ({ page, browser }) => {
-  // The app opens straight on a new table.
+  // Nothing opens by itself. With no active table, the + is the way in. (Needs a database without active tables.)
   await page.goto('/')
+  await page.getByRole('button', { name: 'פתיחת שולחן' }).click()
   await expect(page.getByText('השולחן מוכן')).toBeVisible()
   const table = page.url()
 
@@ -57,6 +58,11 @@ test('full night: open on a table, seat, invite, re-buy, undo, count, settle', a
 
   const guestPhone = await browser.newContext(phone)
   const guest = await guestPhone.newPage()
+  // Without the link they still find the table, but only to watch.
+  await guest.goto('/')
+  await guest.getByRole('link').click()
+  await expect(guest.getByText('כדי להתיישב, בקשו מהמנהל קישור הזמנה')).toBeVisible()
+  await expect(guest.getByRole('button', { name: /פנוי/ })).toHaveCount(0)
   await guest.goto(invite)
   await guest.getByRole('button', { name: 'כיסא 7 פנוי' }).click()
   await guest.getByLabel('השם שלך').fill('יוסי')
@@ -111,5 +117,12 @@ test('full night: open on a table, seat, invite, re-buy, undo, count, settle', a
   await guest.getByLabel('קוד שחזור').fill(code)
   await guest.getByRole('button', { name: 'שחזור הניהול' }).click()
   await expect(guest.getByRole('button', { name: /ערב חדש/ })).toBeVisible()
+
+  // The new manager can close the empty table, and it leaves the list. The one opened before it stays.
+  await guest.goto(page.url())
+  await guest.getByRole('button', { name: 'סיום' }).click()
+  await guest.getByRole('button', { name: 'סגירת השולחן' }).click()
+  await expect(guest.getByRole('heading', { name: 'שולחנות פעילים' })).toBeVisible()
+  await expect(guest.getByRole('link')).toHaveCount(1)
   await guestPhone.close()
 })

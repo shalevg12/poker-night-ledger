@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('../../src/data/api', () => ({ createGroup: vi.fn(), createNight: vi.fn(), loadGroup: vi.fn() }))
-import { createGroup, createNight, loadGroup } from '../../src/data/api'
+vi.mock('../../src/data/api', () => ({ createGroup: vi.fn(), createNight: vi.fn() }))
+import { createGroup, createNight } from '../../src/data/api'
 import { hostToken, myGroups } from '../../src/data/hostToken'
-import { FUN_NAMES, funName, myTables, newTable, ownTable, startTable } from '../../src/data/tables'
+import { FUN_NAMES, funName, lastGroup, myTables, newTable } from '../../src/data/tables'
 
 const night = (id: string, day: number, status = 'open', group_id = 'g') => ({ id, group_id, name: id, status, created_at: `2026-12-${day}T18:00:00Z` }) as never
 
@@ -13,11 +13,10 @@ describe('tables', () => {
     vi.resetAllMocks()
     vi.mocked(createGroup).mockImplementation(async () => { hostToken.set('g1', 'tok'); return { groupId: 'g1', recoveryCode: '123456' } })
     vi.mocked(createNight).mockResolvedValue('n1')
-    vi.mocked(loadGroup).mockResolvedValue({ group: { id: 'g1', name: '' }, players: [], nights: [] })
   })
 
-  it('opens one default table on a new phone, even when asked twice at once', async () => {
-    expect(await Promise.all([startTable(), startTable()])).toEqual(['n1', 'n1'])
+  it('opens one default table for a double tap', async () => {
+    expect(await Promise.all([newTable(), newTable()])).toEqual(['n1', 'n1'])
     expect(createGroup).toHaveBeenCalledTimes(1)
     expect(createGroup).toHaveBeenCalledWith(expect.any(String), [])
     expect(createNight).toHaveBeenCalledTimes(1)
@@ -27,24 +26,9 @@ describe('tables', () => {
 
   it('a retry after a failed create reuses the group', async () => {
     vi.mocked(createNight).mockRejectedValueOnce(new Error('Failed to fetch'))
-    await expect(startTable()).rejects.toThrow()
-    expect(await startTable()).toBe('n1')
+    await expect(newTable()).rejects.toThrow()
+    expect(await newTable()).toBe('n1')
     expect(createGroup).toHaveBeenCalledTimes(1)
-  })
-
-  it('opens the last used table that is not closed', async () => {
-    myTables.put(night('old', 10), { openedAt: 5 })
-    myTables.put(night('closed', 12, 'closed'), { openedAt: 9 })
-    myTables.put(night('other', 11), { openedAt: 1 })
-    expect(await startTable()).toBe('old')
-    expect(createNight).not.toHaveBeenCalled()
-  })
-
-  it('brings in the nights of a phone that only remembers a group', async () => {
-    myGroups.add({ id: 'g', name: 'חבורה' })
-    vi.mocked(loadGroup).mockResolvedValue({ group: { id: 'g', name: 'חבורה' }, players: [], nights: [night('b', 20, 'closed'), night('a', 10, 'closed')] } as never)
-    expect(await startTable()).toBe('b')
-    expect(myTables.list().map((t) => t.id)).toEqual(['b', 'a'])
   })
 
   it('lists newest first and keeps the invite when a table is refreshed', () => {
@@ -63,11 +47,13 @@ describe('tables', () => {
     expect(createNight).toHaveBeenCalledWith(expect.objectContaining({ groupId: 'mine' }))
   })
 
-  it("a guest's own table is the open one they manage, not one they joined", async () => {
-    hostToken.set('mine', 'tok')
-    myTables.put(night('joined', 20, 'open', 'other'))
-    myTables.put(night('hosted', 10, 'open', 'mine'))
-    expect(await ownTable()).toBe('hosted')
+  it("the leaderboard to offer is that of the last table visited, else of a remembered group", () => {
+    expect(lastGroup()).toBeUndefined()
+    myGroups.add({ id: 'mine', name: 'x' })
+    expect(lastGroup()).toBe('mine')
+    myTables.put(night('a', 10, 'closed', 'ga'), { openedAt: 5 })
+    myTables.put(night('b', 12, 'open', 'gb'), { openedAt: 1 })
+    expect(lastGroup()).toBe('ga')
   })
 
   it('does not repeat a name while others are free', () => {
