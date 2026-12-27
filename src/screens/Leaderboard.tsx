@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { loadGroupHistory, type GroupHistory } from '../data/api'
 import { hostToken } from '../data/hostToken'
-import { formatShekels } from '../domain/money'
 import { computeResults, cumulativeStandings, type Standing } from '../domain/settlement'
 import { ActionDock } from '../ui/ActionDock'
 import { Avatar } from '../ui/Avatar'
+import { Button } from '../ui/Button'
 import { GlassPanel } from '../ui/GlassPanel'
 import { GoldButton } from '../ui/GoldButton'
+import { Money } from '../ui/Money'
 import { ScreenBg } from '../ui/ScreenBg'
 
 const BLOCK = { 1: { h: 110, bg: 'linear-gradient(#FFE7A3,#A97A26)' }, 2: { h: 80, bg: 'linear-gradient(#E8ECEF,#8A949C)' }, 3: { h: 60, bg: 'linear-gradient(#E3A56B,#8A5326)' } } as const
@@ -15,6 +16,7 @@ const BLOCK = { 1: { h: 110, bg: 'linear-gradient(#FFE7A3,#A97A26)' }, 2: { h: 8
 export function Leaderboard() {
   const { groupId = '' } = useParams()
   const nav = useNavigate()
+  const cameFromApp = useLocation().key !== 'default'
   const [h, setH] = useState<GroupHistory | null>(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<'players' | 'nights'>('players')
@@ -67,7 +69,7 @@ export function Leaderboard() {
               <div key={s.playerId} data-testid="podium-place" data-place={place} style={{ flex: 1, textAlign: 'center' }}>
                 <Avatar initial={s.name[0]} colorIndex={colorOf(s.playerId)} size={place === 1 ? 56 : 44} glow={place === 1} />
                 <div>{s.name}</div>
-                <div style={{ color: s.net >= 0 ? 'var(--win)' : 'var(--loss)', fontWeight: 700 }}>{formatShekels(s.net, { signed: true })}</div>
+                <div style={{ color: s.net >= 0 ? 'var(--win)' : 'var(--loss)', fontWeight: 700 }}><Money agorot={s.net} signed /></div>
                 <div style={{ height: BLOCK[place].h, background: BLOCK[place].bg, borderRadius: '10px 10px 0 0', marginTop: 6, color: '#2a1c05', fontWeight: 900, fontSize: 28, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{place}</div>
               </div>
             ))}
@@ -78,7 +80,7 @@ export function Leaderboard() {
                 <span style={{ width: 24, color: 'var(--muted)' }}>{i + 4}</span>
                 <Avatar initial={s.name[0]} colorIndex={colorOf(s.playerId)} size={32} />
                 <span style={{ flex: 1 }}>{s.name}</span>
-                <span style={{ color: s.net >= 0 ? 'var(--win)' : 'var(--loss)' }}>{formatShekels(s.net, { signed: true })}</span>
+                <span style={{ color: s.net >= 0 ? 'var(--win)' : 'var(--loss)' }}><Money agorot={s.net} signed /></span>
               </GlassPanel>
             ))}
           </div>
@@ -97,11 +99,12 @@ export function Leaderboard() {
         </div>
       )}
 
-      {isHost && (
-        <ActionDock>
-          <GoldButton onClick={() => nav(`/g/${groupId}/new`)}>+ ערב חדש</GoldButton>
-        </ActionDock>
-      )}
+      {!isHost && <p style={{ textAlign: 'center' }}><Link to={`/g/${groupId}/new`} style={{ color: 'var(--muted)', display: 'inline-block', padding: 12 }}>יש לי קוד שחזור למנהל</Link></p>}
+
+      <ActionDock>
+        {isHost && <GoldButton onClick={() => nav(`/g/${groupId}/new`)}>+ ערב חדש</GoldButton>}
+        <Button kind="ghost" onClick={() => (cameFromApp ? nav(-1) : nav('/'))}>חזרה</Button>
+      </ActionDock>
     </main>
   )
 }

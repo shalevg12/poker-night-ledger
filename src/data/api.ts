@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { hostToken } from './hostToken'
+import { hostToken, recoveryCode as savedCode } from './hostToken'
 import { participantSeat } from './participantSeat'
 import type { Agorot, Chips } from '../domain/types'
 
@@ -54,6 +54,7 @@ export async function claimHost(groupId: string, recoveryCode: string): Promise<
   const token = await rpc<string | null>('claim_host', { p_group_id: groupId, p_recovery_code: recoveryCode })
   if (!token) throw new Error('forbidden')
   hostToken.set(groupId, token)
+  savedCode.set(groupId, recoveryCode)
 }
 
 export async function addPlayer(groupId: string, name: string): Promise<string> {

@@ -25,6 +25,7 @@ function setup(over: Record<string, unknown> = {}) {
     <MemoryRouter initialEntries={['/n/n1/settle']}>
       <Routes>
         <Route path="/n/:nightId/settle" element={<Settlement />} />
+        <Route path="/g/g/leaderboard" element={<div>leaderboard</div>} />
         <Route path="*" element={<div>other</div>} />
       </Routes>
     </MemoryRouter>,
@@ -68,5 +69,10 @@ describe('Settlement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'שולחן חדש' }))
     expect(await screen.findByText('other')).toBeInTheDocument()
     expect(createNight).toHaveBeenCalledWith(expect.objectContaining({ groupId: 'g' }))
+  })
+  it.each([['a winner', {}], ['everyone even', { counts: [cnt('shalev', 1000), cnt('dani', 1000), cnt('avi', 1000), cnt('yossi', 500)] }]])('leads to the leaderboard with %s', (_, over) => {
+    setup(over)
+    fireEvent.click(screen.getByRole('button', { name: 'טבלת הדירוג' }))
+    expect(screen.getByText('leaderboard')).toBeInTheDocument()
   })
 })

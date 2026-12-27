@@ -67,6 +67,7 @@ export function Settlement() {
         : <Button kind="ghost" className="side" loading={busy} onClick={next}>שולחן חדש</Button>}
     </>
   )
+  const leaderboard = <Button kind="ghost" icon="crown" className="full" onClick={() => nav(`/g/${night.group_id}/leaderboard`)}>טבלת הדירוג</Button>
   const toast = failed && <Toast kind="offline">אין חיבור. השולחן לא נפתח, נסו שוב</Toast>
 
   if (winners.length === 0) {
@@ -77,7 +78,7 @@ export function Settlement() {
           <FeltMessage low title="ערב מאוזן">כולם סיימו עם מה שהביאו. אין מה להעביר</FeltMessage>
         </Scene>
         {toast}
-        <div className="table-dock">{dock}</div>
+        <div className="table-dock">{leaderboard}{dock}</div>
       </main>
     )
   }
@@ -119,6 +120,7 @@ export function Settlement() {
           ))}
         </ul>
       </section>
+      {leaderboard}
       {toast}
     </DimScreen>
   )

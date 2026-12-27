@@ -9,7 +9,7 @@ vi.mock('../../src/data/api', () => ({
   inviteUrl: vi.fn(), loadNight: vi.fn(), loadNights: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(), loadGroup: vi.fn(),
 }))
 import * as api from '../../src/data/api'
-import { hostToken } from '../../src/data/hostToken'
+import { hostToken, recoveryCode } from '../../src/data/hostToken'
 import { participantSeat } from '../../src/data/participantSeat'
 import { myTables } from '../../src/data/tables'
 import { useNight } from '../../src/data/useNight'
@@ -35,6 +35,7 @@ function setup(over: Record<string, unknown> = {}, url = '/n/n1') {
       <Routes>
         <Route path="/n/:nightId" element={<LiveTable />} />
         <Route path="/n/:nightId/count" element={<div>count</div>} />
+        <Route path="/g/g/leaderboard" element={<div>leaderboard</div>} />
         <Route path="/n/:nightId/settle" element={<div>settle</div>} />
       </Routes>
     </MemoryRouter>,
@@ -183,6 +184,16 @@ describe('LiveTable, admin', () => {
     await waitFor(() => expect(api.updateNightSettings).toHaveBeenCalledWith('n1', expect.objectContaining({ ratio: 20, defaultBuyinAgorot: 3000, endsAt: null })))
     expect(api.renameNight).not.toHaveBeenCalled()
   })
+  it('shows the recovery code in the settings, or says it was not kept', () => {
+    const { unmount } = setup()
+    click('הגדרות השולחן')
+    expect(dialog().getByText(/לא נשמר בטלפון הזה/)).toBeInTheDocument()
+    unmount()
+    recoveryCode.set('g', '493817')
+    setup()
+    click('הגדרות השולחן')
+    expect(dialog().getByText('493817')).toBeInTheDocument()
+  })
   it('shares the invite link and never the host token', async () => {
     hostToken.set('g', 'SECRET-HOST-TOKEN')
     setup()
@@ -226,6 +237,14 @@ describe('LiveTable, admin', () => {
 
 describe('LiveTable, guest', () => {
   const guest = { isHost: false }
+  it('never sees the recovery code, but reaches the leaderboard', () => {
+    recoveryCode.set('g', '493817')
+    setup(guest)
+    expect(screen.queryByRole('button', { name: 'הגדרות השולחן' })).toBeNull()
+    expect(screen.queryByText('493817')).toBeNull()
+    click('טבלת הדירוג')
+    expect(screen.getByText('leaderboard')).toBeInTheDocument()
+  })
   it('without an invite there is nothing to press but the details', () => {
     setup(guest)
     expect(plusSeats()).toHaveLength(0)

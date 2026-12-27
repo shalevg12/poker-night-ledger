@@ -1,5 +1,5 @@
 import { createGroup, createNight, loadGroup, type Night, type NightStatus } from './api'
-import { hostToken, myGroups } from './hostToken'
+import { hostToken, myGroups, recoveryCode } from './hostToken'
 
 /** A table this phone opened or joined. */
 export type MyTable = {
@@ -86,7 +86,7 @@ async function create(preferredGroup?: string): Promise<string> {
     // Remember the group before the next call, so a retry doesn't open a second one.
     myGroups.add({ id: groupId, name })
     // The server shows this code only once; keep it next to the host token.
-    localStorage.setItem(`pnl:recovery:${groupId}`, group.recoveryCode)
+    recoveryCode.set(groupId, group.recoveryCode)
   }
   const name = funName()
   const id = await createNight({ groupId, name, ratio: 10, defaultBuyinAgorot: 5000, endsAt: null, playerIds: [] })

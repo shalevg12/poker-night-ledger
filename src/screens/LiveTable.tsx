@@ -5,6 +5,7 @@ import {
   selfBuyIn, setNightStatus, undoBuyIn, updateNightSettings, type BuyIn, type Player,
 } from '../data/api'
 import { errorCode, type ErrorCode } from '../data/errors'
+import { recoveryCode } from '../data/hostToken'
 import { participantSeat } from '../data/participantSeat'
 import { myTables, ownTable, type MyTable } from '../data/tables'
 import { useNight, type LastBuyIn } from '../data/useNight'
@@ -304,7 +305,7 @@ function Table({ nightId }: { nightId: string }) {
         </Scene>
 
         <header className="table-head">
-          <Scroller tables={tables} activeId={nightId} onOpen={openToken} />
+          <Scroller tables={tables} activeId={nightId} onOpen={openToken} onLeaderboard={() => nav(`/g/${night.group_id}/leaderboard`)} />
           {isHost && <IconButton icon="pencil-gold" label="הגדרות השולחן" disabled={offline} onClick={() => setSheet({ kind: 'settings' })} />}
           <div className="table-title">
             <h1><bdi>{night.name}</bdi></h1>
@@ -341,7 +342,7 @@ function Table({ nightId }: { nightId: string }) {
       {offline ? <Toast kind="offline">אין חיבור. מה שמוצג עלול להיות ישן</Toast> : toast && <Toast kind={toast.kind}>{toast.text}</Toast>}
 
       {sheet?.kind === 'seat' && <SeatSheet {...common} night={night} self={sheet.self} error={nameError} onEdit={() => setNameError(null)} onSubmit={(name) => sit(sheet.seat, sheet.self, name)} onClose={close} />}
-      {sheet?.kind === 'settings' && <SettingsSheet {...common} night={night} onSubmit={saveSettings} onClose={close} />}
+      {sheet?.kind === 'settings' && <SettingsSheet {...common} night={night} code={recoveryCode.get(night.group_id)} onSubmit={saveSettings} onClose={close} />}
       {sheet?.kind === 'details' && (
         <DetailsSheet table={sheet.table} live={sheet.table.id === nightId ? { night, players, seats, buyIns, counts } : undefined}
           onSettlement={() => nav(`/n/${sheet.table.id}/settle`, { state: { from: nightId } })} onClose={close} />

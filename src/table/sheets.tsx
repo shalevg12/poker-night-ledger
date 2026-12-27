@@ -140,7 +140,12 @@ export function RemoveSheet({ person, onConfirm, onClose, busy, offline }: Commo
 export type Settings = { name: string; ratio: number; defaultBuyinAgorot: number; endsAt: Date | null }
 
 /** 16 */
-export function SettingsSheet({ night, onSubmit, onClose, busy, offline }: Common & { night: Night; onSubmit: (s: Settings) => void }) {
+export function SettingsSheet({ night, code, onSubmit, onClose, busy, offline }: Common & {
+  night: Night
+  /** null when the group was opened before this phone started keeping the code. */
+  code: string | null
+  onSubmit: (s: Settings) => void
+}) {
   const before = night.default_buyin_agorot / 100
   const [name, setName] = useState(night.name)
   const [ratio, setRatio] = useState(night.ratio)
@@ -180,6 +185,13 @@ export function SettingsSheet({ night, onSubmit, onClose, busy, offline }: Commo
               onClick={(e) => { try { e.currentTarget.showPicker() } catch { /* opens by itself */ } }} />
           </span>
         </Options>
+        <div className="field">
+          <div className="field-label">קוד שחזור למנהל</div>
+          {code && <bdi dir="ltr" className="recovery-code">{code}</bdi>}
+          <div className="field-note">{code
+            ? 'מעביר את הניהול לטלפון אחר, למשל אם הטלפון הזה אבד. כדאי לשמור במקום בטוח ולא לשתף'
+            : 'הקוד הוצג פעם אחת כשנפתחה החבורה, ולא נשמר בטלפון הזה'}</div>
+        </div>
       </div>
       <Button type="submit" disabled={blocked} loading={busy}>שמירה</Button>
     </Sheet>

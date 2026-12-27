@@ -63,4 +63,14 @@ describe('Leaderboard', () => {
     await screen.findByTestId('podium')
     expect(screen.queryByRole('button', { name: /ערב חדש/ })).toBeNull()
   })
+
+  it('a guest can reach the recovery code form; the admin does not need it', async () => {
+    const { unmount } = setup(four, [], [])
+    expect(await screen.findByRole('link', { name: /קוד שחזור/ })).toHaveAttribute('href', '/g/g/new')
+    unmount()
+    localStorage.setItem('pnl:host:g', 'tok')
+    setup(four, [], [])
+    await screen.findByTestId('podium')
+    expect(screen.queryByRole('link', { name: /קוד שחזור/ })).toBeNull()
+  })
 })
