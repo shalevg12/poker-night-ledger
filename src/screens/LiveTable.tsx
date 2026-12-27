@@ -372,11 +372,17 @@ function Hint({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Nothing could be read yet, so there is no table to show behind the message. */
-export function OfflineScene({ onRetry }: { onRetry: () => void }) {
+export function OfflineScene({ error, onRetry }: { error?: Error; onRetry: () => void }) {
+  const code = error ? errorCode(error) : 'network'
   return (
     <main className="table-screen">
-      <Scene seats={NO_SEATS} />
-      <Toast kind="offline">אין חיבור. לא הצלחנו לפתוח את השולחן</Toast>
+      <Scene seats={NO_SEATS}>
+        {code === 'config' && <FeltMessage title="האתר לא מוגדר">הגרסה הזו נבנתה בלי הכתובת והמפתח של Supabase</FeltMessage>}
+        {code !== 'config' && code !== 'network' && <FeltMessage title="משהו השתבש"><bdi dir="ltr">{error?.message}</bdi></FeltMessage>}
+      </Scene>
+      {code === 'network'
+        ? <Toast kind="offline">אין חיבור. לא הצלחנו לפתוח את השולחן</Toast>
+        : <Toast kind="error">לא הצלחנו לפתוח את השולחן</Toast>}
       <div className="table-dock"><Button onClick={onRetry}>ניסיון נוסף</Button></div>
     </main>
   )
