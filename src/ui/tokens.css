@@ -24,8 +24,6 @@
   --gold-3: #b98a34;
   --token-felt-1: #1f6b47;
   --token-felt-2: #0d3a26;
-  --token-closed-1: #22332b;
-  --token-closed-2: #14211b;
   --token-rail: #5a3218;
 
   --gold-metal: linear-gradient(166deg, var(--gold-1) 14.286%, var(--gold-2) 50%, var(--gold-3) 85.714%);
@@ -78,14 +76,6 @@ button, input { font-family: inherit; }
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude;
 }
-
-.gold-btn {
-  border: 0; cursor: pointer; color: #2a1c05; font-weight: 800; font-size: 16px;
-  padding: 14px 22px; border-radius: 16px; background: var(--gold);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), inset 0 -3px 0 rgba(0, 0, 0, 0.25), 0 6px 22px rgba(224, 182, 90, 0.35);
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-}
-.gold-btn[aria-disabled='true'] { opacity: 0.35; cursor: not-allowed; box-shadow: none; }
 
 .dock {
   position: fixed; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);

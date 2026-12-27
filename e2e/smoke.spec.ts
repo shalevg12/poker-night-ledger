@@ -84,9 +84,32 @@ test('full night: open on a table, seat, invite, re-buy, undo, count, settle', a
     await expect(p.getByTestId('transfer')).toHaveCount(3)
   }
 
-  // The next table, with the closed one still in the scroller.
+  // The next table. The ended one left the scroller and is reached through the leaderboard.
+  const ended = page.url()
   await page.getByRole('button', { name: 'שולחן חדש' }).click()
   await expect(page.getByText('השולחן מוכן')).toBeVisible()
+  await expect(page.getByRole('button', { name: /פרטי השולחן/ })).toHaveCount(1)
+  const second = page.url()
+  await page.getByRole('button', { name: 'טבלת הדירוג' }).click()
+  await page.getByRole('button', { name: 'ערבים' }).click()
+  await page.getByRole('main').getByRole('link').first().click()
+  await expect(page).toHaveURL(ended)
+  await page.getByRole('button', { name: 'חזרה לשולחן' }).click()
+  await expect(page).toHaveURL(second)
+
+  // "+ ערב חדש" opens an empty table like everywhere else, next to the one still open.
+  await page.getByRole('button', { name: 'טבלת הדירוג' }).click()
+  await page.getByRole('button', { name: /ערב חדש/ }).click()
+  await expect(page.getByText('השולחן מוכן')).toBeVisible()
   await expect(page.getByRole('button', { name: /פרטי השולחן/ })).toHaveCount(2)
+
+  // The recovery code moves the management to the guest's phone.
+  await page.getByRole('button', { name: 'הגדרות השולחן' }).click()
+  const code = await page.locator('.recovery-code').innerText()
+  await guest.getByRole('button', { name: 'טבלת הדירוג' }).click()
+  await guest.getByRole('button', { name: /קוד שחזור/ }).click()
+  await guest.getByLabel('קוד שחזור').fill(code)
+  await guest.getByRole('button', { name: 'שחזור הניהול' }).click()
+  await expect(guest.getByRole('button', { name: /ערב חדש/ })).toBeVisible()
   await guestPhone.close()
 })

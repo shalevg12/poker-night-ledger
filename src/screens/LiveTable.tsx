@@ -24,8 +24,7 @@ const TOAST_MS = 4000
 type OpenSheet =
   | { kind: 'seat'; seat: number; self: boolean }
   | { kind: 'player' | 'amount' | 'rename' | 'remove'; playerId: string }
-  | { kind: 'settings' }
-  | { kind: 'details'; table: MyTable }
+  | { kind: 'settings' | 'details' }
 
 export function LiveTable() {
   const { nightId = '' } = useParams()
@@ -90,8 +89,7 @@ function Table({ nightId }: { nightId: string }) {
   const wantsDetails = !!(location.state as { details?: boolean } | null)?.details
   useEffect(() => {
     if (!loaded || !wantsDetails) return
-    const table = myTables.get(nightId)
-    if (table) setSheet({ kind: 'details', table })
+    setSheet({ kind: 'details' })
     nav({ pathname: location.pathname, search: location.search }, { replace: true, state: null })
   }, [loaded, wantsDetails, nightId, nav, location.pathname, location.search])
 
@@ -150,7 +148,6 @@ function Table({ nightId }: { nightId: string }) {
   const me = isHost ? undefined : people.find((p) => p.player.id === mySeat?.playerId)
   const canSit = !isHost && !me && !!invite
   const sheetPerson = sheet && 'playerId' in sheet ? people.find((p) => p.player.id === sheet.playerId) : undefined
-  const table = tables.find((t) => t.id === nightId)
   const ends = night.ends_at ? countdownLabel(new Date(night.ends_at), now) : undefined
   const common = { busy: busy !== null, offline }
 
@@ -275,11 +272,11 @@ function Table({ nightId }: { nightId: string }) {
   function openPlayer(p: Player) {
     if (isHost) setSheet({ kind: 'player', playerId: p.id })
     else if (p.id === me?.player.id) rebuySelf()
-    else if (table) setSheet({ kind: 'details', table })
+    else setSheet({ kind: 'details' })
   }
 
   function openToken(t: MyTable) {
-    if (t.id === nightId || t.status === 'closed') setSheet({ kind: 'details', table: t })
+    if (t.id === nightId) setSheet({ kind: 'details' })
     else nav(`/n/${t.id}`, { state: { details: true } })
   }
 
@@ -305,7 +302,7 @@ function Table({ nightId }: { nightId: string }) {
         </Scene>
 
         <header className="table-head">
-          <Scroller tables={tables} activeId={nightId} onOpen={openToken} onLeaderboard={() => nav(`/g/${night.group_id}/leaderboard`)} />
+          <Scroller tables={tables} activeId={nightId} onOpen={openToken} onLeaderboard={() => nav(`/g/${night.group_id}/leaderboard`, { state: { from: nightId } })} />
           {isHost && <IconButton icon="pencil-gold" label="הגדרות השולחן" disabled={offline} onClick={() => setSheet({ kind: 'settings' })} />}
           <div className="table-title">
             <h1><bdi>{night.name}</bdi></h1>
@@ -343,10 +340,7 @@ function Table({ nightId }: { nightId: string }) {
 
       {sheet?.kind === 'seat' && <SeatSheet {...common} night={night} self={sheet.self} error={nameError} onEdit={() => setNameError(null)} onSubmit={(name) => sit(sheet.seat, sheet.self, name)} onClose={close} />}
       {sheet?.kind === 'settings' && <SettingsSheet {...common} night={night} code={recoveryCode.get(night.group_id)} onSubmit={saveSettings} onClose={close} />}
-      {sheet?.kind === 'details' && (
-        <DetailsSheet table={sheet.table} live={sheet.table.id === nightId ? { night, players, seats, buyIns, counts } : undefined}
-          onSettlement={() => nav(`/n/${sheet.table.id}/settle`, { state: { from: nightId } })} onClose={close} />
-      )}
+      {sheet?.kind === 'details' && <DetailsSheet data={{ night, players, seats, buyIns, counts }} onClose={close} />}
       {sheet && sheetPerson && (() => {
         const back = () => { setNameError(null); setSheet({ kind: 'player', playerId: sheetPerson.player.id }) }
         const go = (kind: 'amount' | 'rename' | 'remove') => () => setSheet({ kind, playerId: sheetPerson.player.id })

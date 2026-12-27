@@ -1,9 +1,8 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect } from 'vitest'
+import { render, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { ChipStack } from '../../src/ui/ChipStack'
 import { Avatar } from '../../src/ui/Avatar'
-import { GoldButton } from '../../src/ui/GoldButton'
 
 describe('ui components', () => {
   it('ChipStack renders 7 chips in fixed order', () => {
@@ -20,14 +19,6 @@ describe('ui components', () => {
   it('Avatar gives nine players nine colours', () => {
     render(<>{Array.from({ length: 9 }, (_, i) => <Avatar key={i} initial={`${i}`} colorIndex={i} />)}</>)
     expect(new Set(Array.from({ length: 9 }, (_, i) => screen.getByText(`${i}`).dataset.color)).size).toBe(9)
-  })
-  it('GoldButton disabled sets aria-disabled and ignores clicks', () => {
-    const fn = vi.fn()
-    render(<GoldButton disabled onClick={fn}>המשך</GoldButton>)
-    const b = screen.getByRole('button')
-    expect(b).toHaveAttribute('aria-disabled', 'true')
-    fireEvent.click(b)
-    expect(fn).not.toHaveBeenCalled()
   })
   it('index.html is RTL Hebrew', () => {
     expect(readFileSync('index.html', 'utf8')).toMatch(/<html[^>]*dir="rtl"/)
