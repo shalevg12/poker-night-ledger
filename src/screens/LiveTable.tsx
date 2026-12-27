@@ -8,7 +8,7 @@ import { forgetActiveTables } from '../data/activeTables'
 import { errorCode, type ErrorCode } from '../data/errors'
 import { recoveryCode } from '../data/hostToken'
 import { participantSeat } from '../data/participantSeat'
-import { myTables } from '../data/tables'
+import { myTables, newTable } from '../data/tables'
 import { useNight, type LastBuyIn } from '../data/useNight'
 import { formatChips } from '../domain/money'
 import { countdownLabel } from '../domain/time'
@@ -134,6 +134,7 @@ function Table({ nightId }: { nightId: string }) {
   const full = bySeat.every(Boolean)
   const invite = inviteParam ?? myTables.get(nightId)?.invite
   const me = isHost ? undefined : people.find((p) => p.player.id === mySeat?.playerId)
+  const watching = !isHost && !me && !invite
   const canSit = !isHost && !me && !!invite
   const sheetPerson = sheet && 'playerId' in sheet ? people.find((p) => p.player.id === sheet.playerId) : undefined
   const ends = night.ends_at ? countdownLabel(new Date(night.ends_at), now) : undefined
@@ -296,7 +297,10 @@ function Table({ nightId }: { nightId: string }) {
         </Scene>
 
         <header className="table-head">
-          <Scroller current={night} onCurrent={() => setSheet({ kind: 'details' })} leaderboard={{ groupId: night.group_id, from: nightId }} />
+          <Scroller current={night} onCurrent={() => setSheet({ kind: 'details' })}
+            onNew={watching ? () => void run('new', async () => { nav(`/n/${await newTable()}`) }) : undefined}
+            leaderboard={watching ? undefined : { groupId: night.group_id, from: nightId }} />
+          {watching && <IconButton icon="crown" label="טבלת הדירוג" onClick={() => nav(`/g/${night.group_id}/leaderboard`, { state: { from: nightId } })} />}
           {isHost && <IconButton icon="pencil-gold" label="הגדרות השולחן" disabled={offline} onClick={() => setSheet({ kind: 'settings' })} />}
           <div className="table-title">
             <h1><bdi>{night.name}</bdi></h1>

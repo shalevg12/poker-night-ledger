@@ -63,6 +63,7 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 - It appears on the opening screen, the table, the count, the settlement and the leaderboard.
 - Each button shows the **table's name**, not its date. A long name is cut with an ellipsis.
 - Tapping a table opens it. Tapping the one on screen, or arriving at an open one from another table's scroller, shows its details: participants, who joined when, and how much each bought in (total and per buy-in). A table being counted opens on its count.
+- Whoever only **watches** a table (not the admin, not seated, no invite) sees a **"+"** at the start of the scroller instead of the crown. It opens a new table of their own. The crown moves next to the table's name, on its left.
 - The crown at the start of the scroller opens the group's leaderboard. **Ended nights** and their settlements are reached there, under "ערבים".
 - **"ערב חדש"** in the leaderboard (admin only) opens a new, empty table with the defaults from section 2, like everywhere else in the app. A guest sees "יש לי קוד שחזור למנהל" there instead, which moves the management to their phone.
 

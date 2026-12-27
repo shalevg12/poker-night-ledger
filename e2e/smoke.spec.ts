@@ -63,6 +63,8 @@ test('full night: open on a table, seat, invite, re-buy, undo, count, settle', a
   await guest.getByRole('button', { name: /פרטי השולחן/ }).click()
   await expect(guest.getByText('כדי להתיישב, בקשו מהמנהל קישור הזמנה')).toBeVisible()
   await expect(guest.getByRole('button', { name: /פנוי/ })).toHaveCount(0)
+  await expect(guest.getByRole('button', { name: 'פתיחת שולחן חדש' })).toBeVisible()
+  await expect(guest.getByRole('button', { name: 'טבלת הדירוג' })).toBeVisible()
   await guest.goto(invite)
   await guest.getByRole('button', { name: 'כיסא 7 פנוי' }).click()
   await guest.getByLabel('השם שלך').fill('יוסי')
