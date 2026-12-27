@@ -276,18 +276,29 @@ alter table night_invites enable row level security;
 alter table participant_tokens enable row level security;
 revoke all on night_invites, participant_tokens from public, anon, authenticated;
 
-do $$ begin
+-- Skips tables already switched on in the dashboard.
+do $$ declare t text; begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    alter publication supabase_realtime add table night_players, players;
+    foreach t in array array['night_players', 'players'] loop
+      if not exists (
+        select 1 from pg_publication_tables
+         where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+      ) then
+        execute format('alter publication supabase_realtime add table public.%I', t);
+      end if;
+    end loop;
   end if;
 end $$;
 
 -- Internal helpers -----------------------------------------------------------
 
+-- Drops invisible direction marks and collapses whitespace, so look-alike names compare equal.
 create function _clean_name(p_name text) returns text
 language plpgsql immutable set search_path = public as $$
-declare v text := btrim(coalesce(p_name, ''));
+declare v text := coalesce(p_name, '');
 begin
+  v := regexp_replace(v, '[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]', '', 'g');
+  v := btrim(regexp_replace(v, '[\s\u00A0]+', ' ', 'g'));
   if char_length(v) not between 1 and 40 then raise exception 'bad_name'; end if;
   return v;
 end $$;
@@ -313,17 +324,19 @@ declare
   pid uuid;
 begin
   select * into n from nights where id = p_night_id;
+  -- One roster change at a time per group, so a name can't be taken twice concurrently.
+  perform 1 from groups where id = n.group_id for no key update;
   if p_seat_index is null or p_seat_index not between 0 and 8 then raise exception 'bad_seat'; end if;
   if exists (select 1 from night_players where night_id = n.id and seat_index = p_seat_index) then
     raise exception 'seat_taken';
   end if;
   if exists (
     select 1 from night_players np join players p on p.id = np.player_id
-     where np.night_id = n.id and p.name = v_name
+     where np.night_id = n.id and btrim(p.name) = v_name
   ) then
     raise exception 'name_taken';
   end if;
-  select id into pid from players where group_id = n.group_id and name = v_name order by color_index, id limit 1;
+  select id into pid from players where group_id = n.group_id and btrim(name) = v_name order by color_index, id limit 1;
   if pid is null then
     insert into players (group_id, name, color_index)
     values (n.group_id, v_name, (select count(*) from players where group_id = n.group_id))
@@ -355,6 +368,27 @@ begin
         from players p where p.group_id = p_group_id and p.id = any (p_player_ids)
     ) s;
   return nid;
+end $$;
+
+-- Same signatures as before; now they lock the night, so a late buy-in or count can't land
+-- after the player was removed or the night was closed.
+create or replace function add_buy_in(p_host_token text, p_night_id uuid, p_player_id uuid, p_agorot int) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  perform _assert_host(_night_group(p_night_id), p_host_token);
+  perform _lock_night(p_night_id);
+  perform _assert_member(p_night_id, p_player_id);
+  insert into buy_ins (night_id, player_id, agorot) values (p_night_id, p_player_id, p_agorot);
+end $$;
+
+create or replace function set_count(p_host_token text, p_night_id uuid, p_player_id uuid, p_chips int) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  perform _assert_host(_night_group(p_night_id), p_host_token);
+  perform _lock_night(p_night_id);
+  perform _assert_member(p_night_id, p_player_id);
+  insert into counts (night_id, player_id, chips) values (p_night_id, p_player_id, p_chips)
+  on conflict (night_id, player_id) do update set chips = excluded.chips;
 end $$;
 
 create function get_invite_code(p_host_token text, p_night_id uuid) returns text
@@ -410,7 +444,7 @@ begin
   delete from night_players where night_id = p_night_id and player_id = p_player_id;
 end $$;
 
--- Renames the person everywhere in the group, including past nights.
+-- Renames the person everywhere in the group, including past nights. Names stay unique in the group.
 create function rename_player(p_host_token text, p_player_id uuid, p_name text) returns void
 language plpgsql security definer set search_path = public, extensions as $$
 declare g uuid; v_name text;
@@ -418,13 +452,9 @@ begin
   select group_id into g from players where id = p_player_id;
   if g is null then raise exception 'not_found'; end if;
   perform _assert_host(g, p_host_token);
+  perform 1 from groups where id = g for no key update;
   v_name := _clean_name(p_name);
-  if exists (
-    select 1 from night_players mine
-      join night_players o on o.night_id = mine.night_id and o.player_id <> mine.player_id
-      join players p on p.id = o.player_id
-     where mine.player_id = p_player_id and p.name = v_name
-  ) then
+  if exists (select 1 from players where group_id = g and id <> p_player_id and btrim(name) = v_name) then
     raise exception 'name_taken';
   end if;
   update players set name = v_name where id = p_player_id;

@@ -50,6 +50,10 @@ begin
   perform pg_temp.fails(format('select seat_player(%L, %L, 1, %L)', c.host_token, c.night_id, '   '), 'bad_name');
   perform pg_temp.fails(format('select seat_player(%L, %L, 1, %L)', c.host_token, c.night_id, repeat('א', 41)), 'bad_name');
   perform pg_temp.fails(format('select seat_player(%L, %L, 1, %L)', c.host_token, c.night_id, 'דני'), 'name_taken');
+  -- invisible marks and odd spaces don't make a different name
+  perform pg_temp.fails(format('select seat_player(%L, %L, 1, %L)', c.host_token, c.night_id, U&'דני\200F'), 'name_taken');
+  perform pg_temp.fails(format('select seat_player(%L, %L, 1, %L)', c.host_token, c.night_id, U&'\00A0דני'), 'name_taken');
+  perform pg_temp.fails(format('select seat_player(%L, %L, 1, %L)', c.host_token, c.night_id, U&'\200F\000A'), 'bad_name');
   avi := seat_player(c.host_token, c.night_id, 8, 'אבי');
 
   -- participant seats themselves with the invite code
@@ -111,6 +115,11 @@ begin
   assert not exists (select 1 from counts where player_id = me), 'count removed';
   perform pg_temp.fails(format('select self_buy_in(%L, %L)', tok, c.night_id), 'forbidden');
   perform pg_temp.fails(format('select remove_player_from_night(%L, %L, %L)', c.host_token, c.night_id, me), 'not_in_night');
+
+  perform pg_temp.fails(format('select add_buy_in(%L, %L, %L, 5000)', c.host_token, c.night_id, me), 'not_in_night');
+  perform pg_temp.fails(format('select set_count(%L, %L, %L, 5)', c.host_token, c.night_id, me), 'not_in_night');
+  -- a name on the group's roster can't be duplicated, even when that person isn't seated
+  perform pg_temp.fails(format('select rename_player(%L, %L, %L)', c.host_token, avi, 'יוסי'), 'name_taken');
 
   -- the same name comes back as the same person, so standings stay in one row
   select player_id, participant_token into c.self_id, c.self_token from seat_self(c.invite, c.night_id, 1, 'יוסי');

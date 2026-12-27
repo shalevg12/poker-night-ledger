@@ -18,7 +18,7 @@ export type Night = {
 }
 export type BuyIn = { id: string; night_id: string; player_id: string; agorot: Agorot; created_at: string }
 export type Count = { night_id: string; player_id: string; chips: Chips }
-/** seat_index is 0-8; null only for players beyond the 9th in nights created before seats existed. */
+/** seat_index is 0-8; null for players beyond the 9th in a night created with a longer list. */
 export type Seat = { player_id: string; seat_index: number | null; joined_at: string }
 export type NightData = { night: Night; players: Player[]; seats: Seat[]; buyIns: BuyIn[]; counts: Count[] }
 
