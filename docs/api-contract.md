@@ -97,6 +97,17 @@ const { data: code } = await supabase.rpc('get_invite_code', { p_host_token, p_n
 
 New table with the defaults: `create_group(name, [])`, then `create_night` with ratio `10`, buy-in `5000`, `p_ends_at: null` and `p_player_ids: []`.
 
+## System admin RPCs (migration `0004_system_admin`)
+
+One code manages every group. An admin token is accepted wherever `p_host_token` is.
+
+| RPC | Arguments | Returns | Other errors |
+|---|---|---|---|
+| `claim_admin` | `p_code` | admin token, or `null` if wrong, locked out (10 wrong codes, 15 minutes) or no code is set | |
+| `delete_night` | `p_admin_token, p_night_id` | nothing; deletes the night in any status with its buy-ins and counts | `forbidden` (a host token isn't enough), `not_found` |
+
+Set or change the code only in the SQL editor, never in the repository: `select set_admin_code('<6 digits>');`. Changing it signs every admin out.
+
 ## Participant RPCs
 
 Both need the night to be `open`: they return `not_open` while the admin is counting and `closed` after that.

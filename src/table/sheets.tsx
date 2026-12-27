@@ -152,11 +152,13 @@ export function CloseEmptySheet({ onConfirm, onClose, busy, offline }: Common & 
 export type Settings = { name: string; ratio: number; defaultBuyinAgorot: number; endsAt: Date | null }
 
 /** 16 */
-export function SettingsSheet({ night, code, onSubmit, onClose, busy, offline }: Common & {
+export function SettingsSheet({ night, code, onSubmit, onDelete, onClose, busy, offline }: Common & {
   night: Night
   /** null when the group was opened before this phone started keeping the code. */
   code: string | null
   onSubmit: (s: Settings) => void
+  /** System admin only. */
+  onDelete?: () => void
 }) {
   const before = night.default_buyin_agorot / 100
   const [name, setName] = useState(night.name)
@@ -204,6 +206,7 @@ export function SettingsSheet({ night, code, onSubmit, onClose, busy, offline }:
             ? 'מעביר את הניהול לטלפון אחר, למשל אם הטלפון הזה אבד. כדאי לשמור במקום בטוח ולא לשתף'
             : 'הקוד הוצג פעם אחת כשנפתחה החבורה, ולא נשמר בטלפון הזה'}</div>
         </div>
+        {onDelete && <Button kind="danger" disabled={busy || offline} onClick={onDelete}>מחיקת השולחן</Button>}
       </div>
       <Button type="submit" disabled={blocked} loading={busy}>שמירה</Button>
     </Sheet>
@@ -247,6 +250,31 @@ export function DetailsSheet({ data, onClose }: { data: NightData; onClose: () =
 }
 
 /** Moves a group's management to this phone, from the leaderboard. */
+/** System admin only. */
+export function DeleteNightSheet({ night, onConfirm, onClose, busy, offline }: Common & { night: Night; onConfirm: () => void }) {
+  return (
+    <Sheet title="למחוק את השולחן?" sub={<bdi>{night.name}</bdi>} onClose={onClose}>
+      <p className="sheet-text">כל הכניסות והספירות שלו יימחקו, וגם טבלת הדירוג תשתנה. אי אפשר לבטל את המחיקה.</p>
+      <div className="row even">
+        <Button kind="danger" disabled={busy || offline} loading={busy} onClick={onConfirm}>מחיקה</Button>
+        <Button kind="ghost" onClick={onClose}>ביטול</Button>
+      </div>
+    </Sheet>
+  )
+}
+
+export function AdminSheet({ error, onEdit, onSubmit, onClose, busy }: Omit<Common, 'offline'> & { error: string | null; onEdit: () => void; onSubmit: (code: string) => void }) {
+  const [code, setCode] = useState('')
+  const blocked = busy || code.length !== 6
+  return (
+    <Sheet title="כניסת אדמין" sub="עריכה, סגירה ומחיקה של כל השולחנות" onClose={onClose} onSubmit={() => { if (!blocked) onSubmit(code) }}>
+      <Field label="קוד אדמין" inputMode="numeric" autoComplete="off" enterKeyHint="go" autoFocus value={code} error={error} help="6 ספרות"
+        onChange={(e) => { setCode(digits(e.target.value)); onEdit() }} />
+      <Button type="submit" disabled={blocked} loading={busy}>כניסה</Button>
+    </Sheet>
+  )
+}
+
 export function RecoverySheet({ error, onEdit, onSubmit, onClose, busy }: Omit<Common, 'offline'> & { error: string | null; onEdit: () => void; onSubmit: (code: string) => void }) {
   const [code, setCode] = useState('')
   const blocked = busy || code.length !== 6

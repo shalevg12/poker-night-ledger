@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { hostToken, recoveryCode as savedCode } from './hostToken'
+import { adminToken, hostToken, recoveryCode as savedCode } from './hostToken'
 import { participantSeat } from './participantSeat'
 import type { Agorot, Chips } from '../domain/types'
 
@@ -24,12 +24,16 @@ export type NightData = { night: Night; players: Player[]; seats: Seat[]; buyIns
 
 async function rpc<T = void>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase().rpc(fn, args)
-  if (error) throw new Error(error.message)
+  if (error) {
+    // The admin code was changed, which signs every admin out.
+    if (error.message === 'forbidden' && adminToken.get() && Object.values(args).includes(adminToken.get())) adminToken.clear()
+    throw new Error(error.message)
+  }
   return data as T
 }
 
 function tokenFor(groupId: string): string {
-  const t = hostToken.get(groupId)
+  const t = adminToken.get() ?? hostToken.get(groupId)
   if (!t) throw new Error('forbidden')
   return t
 }
@@ -55,6 +59,20 @@ export async function claimHost(groupId: string, recoveryCode: string): Promise<
   if (!token) throw new Error('forbidden')
   hostToken.set(groupId, token)
   savedCode.set(groupId, recoveryCode)
+}
+
+/** System admin: throws 'forbidden' for a wrong code, or after too many of them. */
+export async function claimAdmin(code: string): Promise<void> {
+  const token = await rpc<string | null>('claim_admin', { p_code: code })
+  if (!token) throw new Error('forbidden')
+  adminToken.set(token)
+}
+
+/** System admin: deletes the night in any status, with its buy-ins and counts. */
+export async function deleteNight(nightId: string): Promise<void> {
+  const token = adminToken.get()
+  if (!token) throw new Error('forbidden')
+  await rpc('delete_night', { p_admin_token: token, p_night_id: nightId })
 }
 
 export async function createNight(a: {

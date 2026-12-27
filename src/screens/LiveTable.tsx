@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
-  addBuyIn, inviteUrl, removePlayerFromNight, renameNight, renamePlayer, seatPlayer, seatSelf,
+  addBuyIn, deleteNight, inviteUrl, removePlayerFromNight, renameNight, renamePlayer, seatPlayer, seatSelf,
   selfBuyIn, setNightStatus, undoBuyIn, updateNightSettings, type BuyIn, type Player,
 } from '../data/api'
 import { forgetActiveTables } from '../data/activeTables'
 import { errorCode, type ErrorCode } from '../data/errors'
-import { recoveryCode } from '../data/hostToken'
+import { adminToken, recoveryCode } from '../data/hostToken'
 import { participantSeat } from '../data/participantSeat'
 import { myTables, newTable } from '../data/tables'
 import { useNight, type LastBuyIn } from '../data/useNight'
@@ -15,7 +15,7 @@ import { countdownLabel } from '../domain/time'
 import { peopleOf } from '../table/people'
 import { FeltMessage, LoadingScene, NO_SEATS, Scene, type SeatView } from '../table/Scene'
 import { Scroller } from '../table/Scroller'
-import { AmountSheet, CloseEmptySheet, DetailsSheet, PlayerSheet, RemoveSheet, RenameSheet, SeatSheet, SettingsSheet, type Settings } from '../table/sheets'
+import { AmountSheet, CloseEmptySheet, DeleteNightSheet, DetailsSheet, PlayerSheet, RemoveSheet, RenameSheet, SeatSheet, SettingsSheet, type Settings } from '../table/sheets'
 import { Button, IconButton, LinkButton } from '../ui/Button'
 import { Money } from '../ui/Money'
 import { Toast, type ToastKind } from '../ui/Toast'
@@ -25,7 +25,7 @@ const TOAST_MS = 4000
 type OpenSheet =
   | { kind: 'seat'; seat: number; self: boolean }
   | { kind: 'player' | 'amount' | 'rename' | 'remove'; playerId: string }
-  | { kind: 'settings' | 'details' | 'close' }
+  | { kind: 'settings' | 'details' | 'close' | 'delete' }
 
 export function LiveTable() {
   const { nightId = '' } = useParams()
@@ -269,6 +269,15 @@ function Table({ nightId }: { nightId: string }) {
     })
   }
 
+  function deleteTable() {
+    void run('delete', async () => {
+      await deleteNight(nightId)
+      forgetActiveTables()
+      myTables.remove(nightId)
+      nav('/', { replace: true })
+    })
+  }
+
   function openPlayer(p: Player) {
     if (isHost) setSheet({ kind: 'player', playerId: p.id })
     else if (p.id === me?.player.id) rebuySelf()
@@ -337,7 +346,9 @@ function Table({ nightId }: { nightId: string }) {
       {offline ? <Toast kind="offline">אין חיבור. מה שמוצג עלול להיות ישן</Toast> : toast && <Toast kind={toast.kind}>{toast.text}</Toast>}
 
       {sheet?.kind === 'seat' && <SeatSheet {...common} night={night} self={sheet.self} error={nameError} onEdit={() => setNameError(null)} onSubmit={(name) => sit(sheet.seat, sheet.self, name)} onClose={close} />}
-      {sheet?.kind === 'settings' && <SettingsSheet {...common} night={night} code={recoveryCode.get(night.group_id)} onSubmit={saveSettings} onClose={close} />}
+      {sheet?.kind === 'settings' && <SettingsSheet {...common} night={night} code={recoveryCode.get(night.group_id)} onSubmit={saveSettings} onClose={close}
+        onDelete={adminToken.get() ? () => setSheet({ kind: 'delete' }) : undefined} />}
+      {sheet?.kind === 'delete' && <DeleteNightSheet {...common} night={night} onConfirm={deleteTable} onClose={() => setSheet({ kind: 'settings' })} />}
       {sheet?.kind === 'close' && <CloseEmptySheet {...common} onConfirm={closeEmpty} onClose={close} />}
       {sheet?.kind === 'details' && <DetailsSheet data={{ night, players, seats, buyIns, counts }} onClose={close} />}
       {sheet && sheetPerson && (() => {

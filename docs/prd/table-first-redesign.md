@@ -78,6 +78,8 @@ Everything about a night happens on one 3D poker table. You fill seats, record b
 | End game | ✅ | ❌ |
 | View table and details | ✅ | ✅ |
 
+**System admin** *(added 2026-12-27)*: "כניסת אדמין" on the opening screen asks for one 6-digit code. Whoever enters it can do everything the admin of any table can, and only they can **delete** a table, active or ended. Deleting asks to confirm, and removes the night from the leaderboard. The phone stays signed in until "יציאה", or until the code is changed. The code is checked on the server and isn't written in this repository, which is public.
+
 ## Technical notes (for backend and frontend)
 
 - The existing model already has `groups` (host token), `players`, `nights`, `night_players`, `buy_ins` and `counts`, with all writes going through host-token RPCs.

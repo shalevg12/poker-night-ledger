@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadNight, type BuyIn, type Count, type Night, type NightData, type Player } from './api'
 import { supabase } from './supabase'
-import { hostToken } from './hostToken'
+import { canManage } from './hostToken'
 import type { Agorot, Chips } from '../domain/types'
 
 export type LastBuyIn = { id: string; playerId: string; agorot: Agorot; at: string }
@@ -90,7 +90,10 @@ export function useNight(nightId: string) {
         players: prev.players.filter((x) => x.id !== row.player_id),
       }))
     }
-    const onNight = (p: RowEvent) => apply((prev) => ({ ...prev, night: p.new as Night }))
+    const onNight = (p: RowEvent) => {
+      if (p.eventType !== 'DELETE') apply((prev) => ({ ...prev, night: p.new as Night }))
+      else if ((p.old as Night).id === nightId) void reload() // deleted by the system admin
+    }
 
     let live = false
     let wasLive = false
@@ -104,6 +107,7 @@ export function useNight(nightId: string) {
         .on('postgres_changes', { event: 'DELETE', schema: 'public', table }, handler)
     }
     ch.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'nights', filter: `id=eq.${nightId}` }, onNight)
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'nights' }, onNight)
       .subscribe((status: string) => {
         live = status === 'SUBSCRIBED'
         if (live && wasLive) void reload() // reconnected: catch up on what was missed
@@ -144,7 +148,7 @@ export function useNight(nightId: string) {
 
   const bankAgorot = useMemo(() => s.buyIns.reduce((t, b) => t + b.agorot, 0), [s.buyIns])
   const bankChips: Chips = s.night ? (bankAgorot * s.night.ratio) / 100 : 0
-  const isHost = !!s.night && !!hostToken.get(s.night.group_id)
+  const isHost = !!s.night && canManage(s.night.group_id)
 
   return { ...s, isHost, bankAgorot, bankChips, loading, error, offline, reload }
 }

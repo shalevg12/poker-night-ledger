@@ -9,9 +9,9 @@ vi.mock('../../src/data/supabase', () => ({
 }))
 
 import {
-  inviteUrl, removePlayerFromNight, renameNight, renamePlayer, seatPlayer, seatSelf, selfBuyIn, undoBuyIn, updateNightSettings,
+  claimAdmin, deleteNight, inviteUrl, removePlayerFromNight, renameNight, renamePlayer, seatPlayer, seatSelf, selfBuyIn, undoBuyIn, updateNightSettings,
 } from '../../src/data/api'
-import { hostToken } from '../../src/data/hostToken'
+import { adminToken, hostToken } from '../../src/data/hostToken'
 import { participantSeat } from '../../src/data/participantSeat'
 
 const ok = (data: unknown = null) => rpc.mockResolvedValueOnce({ data, error: null })
@@ -50,6 +50,35 @@ describe('table-first api', () => {
     await expect(seatPlayer('n1', 0, 'דני')).rejects.toThrow('forbidden')
     await expect(inviteUrl('n1')).rejects.toThrow('forbidden')
     expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('the admin code opens every group, and its token never replaces the host token', async () => {
+    ok(null)
+    await expect(claimAdmin('000000')).rejects.toThrow('forbidden')
+    expect(adminToken.get()).toBeNull()
+    await expect(deleteNight('n1')).rejects.toThrow('forbidden')
+    ok('ADMIN')
+    await claimAdmin('123456')
+    expect(rpc).toHaveBeenLastCalledWith('claim_admin', { p_code: '123456' })
+    hostToken.set('g1', 'HOST')
+    ok()
+    await renameNight('n1', 'שם')
+    expect(rpc).toHaveBeenLastCalledWith('rename_night', { p_host_token: 'ADMIN', p_night_id: 'n1', p_name: 'שם' })
+    ok()
+    await deleteNight('n1')
+    expect(rpc).toHaveBeenLastCalledWith('delete_night', { p_admin_token: 'ADMIN', p_night_id: 'n1' })
+    expect(hostToken.get('g1')).toBe('HOST')
+  })
+
+  it('an admin token the server no longer accepts is dropped, and the host token is used again', async () => {
+    adminToken.set('OLD')
+    hostToken.set('g1', 'HOST')
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'forbidden' } })
+    await expect(renameNight('n1', 'שם')).rejects.toThrow('forbidden')
+    expect(adminToken.get()).toBeNull()
+    ok()
+    await renameNight('n1', 'שם')
+    expect(rpc).toHaveBeenLastCalledWith('rename_night', { p_host_token: 'HOST', p_night_id: 'n1', p_name: 'שם' })
   })
 
   it('the invite link carries the invite code and never the host token', async () => {

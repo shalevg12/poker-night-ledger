@@ -1,5 +1,5 @@
 import { createGroup, createNight, type Night, type NightStatus } from './api'
-import { hostToken, myGroups, recoveryCode } from './hostToken'
+import { canManage, hostToken, myGroups, recoveryCode } from './hostToken'
 
 /** A table this phone opened or joined. */
 export type MyTable = {
@@ -65,7 +65,7 @@ export function funName(used: string[] = myTables.list().map((t) => t.name), ran
 
 /** The group new tables go to: the given one if this phone manages it, else any it manages. */
 function managedGroup(preferred?: string): string | undefined {
-  if (preferred && hostToken.get(preferred)) return preferred
+  if (preferred && canManage(preferred)) return preferred
   return myGroups.list().find((g) => hostToken.get(g.id))?.id
 }
 

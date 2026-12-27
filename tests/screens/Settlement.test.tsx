@@ -3,9 +3,9 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 vi.mock('../../src/data/useNight', () => ({ useNight: vi.fn() }))
-vi.mock('../../src/data/api', () => ({ createGroup: vi.fn(), createNight: vi.fn().mockResolvedValue('n2'), loadActiveNights: vi.fn().mockResolvedValue([]) }))
-import { createNight, loadActiveNights } from '../../src/data/api'
-import { hostToken } from '../../src/data/hostToken'
+vi.mock('../../src/data/api', () => ({ createGroup: vi.fn(), createNight: vi.fn().mockResolvedValue('n2'), deleteNight: vi.fn(), loadActiveNights: vi.fn().mockResolvedValue([]) }))
+import { createNight, deleteNight, loadActiveNights } from '../../src/data/api'
+import { adminToken, hostToken } from '../../src/data/hostToken'
 import { useNight } from '../../src/data/useNight'
 import { Settlement } from '../../src/screens/Settlement'
 
@@ -80,6 +80,19 @@ describe('Settlement', () => {
     setup(over)
     expect(await screen.findByRole('button', { name: /אול אין/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /ערב חמישי/ })).toBeNull()
+  })
+  it('only the system admin can delete it, after confirming', async () => {
+    const { unmount } = setup({ isHost: true })
+    expect(screen.queryByRole('button', { name: 'מחיקת השולחן' })).toBeNull()
+    unmount()
+    adminToken.set('ADMIN')
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'מחיקת השולחן' }))
+    expect(deleteNight).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'מחיקה' }))
+    expect(await screen.findByText('leaderboard')).toBeInTheDocument()
+    expect(deleteNight).toHaveBeenCalledExactlyOnceWith('n1')
+    adminToken.clear()
   })
   it('says so when nobody played', () => {
     setup({ players: [], buyIns: [], counts: [] })
