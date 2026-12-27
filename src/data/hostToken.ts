@@ -12,6 +12,19 @@ export const hostToken = {
   },
 }
 
+const ADMIN_KEY = 'pnl:admin'
+/** The system admin's token: manages every group's tables. */
+export const adminToken = {
+  get(): string | null {
+    try { return localStorage.getItem(ADMIN_KEY) } catch { return null }
+  },
+  set(token: string): void { localStorage.setItem(ADMIN_KEY, token) },
+  clear(): void { localStorage.removeItem(ADMIN_KEY) },
+}
+
+/** This phone may run the group's tables: as their host, or as the system admin. */
+export const canManage = (groupId: string): boolean => !!(adminToken.get() ?? hostToken.get(groupId))
+
 const GROUPS_KEY = 'pnl:groups'
 /** Groups this device has opened, for the start screen. */
 export const myGroups = {

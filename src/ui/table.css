@@ -67,6 +67,8 @@ span.seat { cursor: default; }
   background: var(--gold-metal); box-shadow: var(--shadow-gold); cursor: pointer;
 }
 .big-plus img { width: 44px; height: 44px; }
+.admin-entry { position: absolute; inset-inline: 0; bottom: max(16px, env(safe-area-inset-bottom)); display: flex; justify-content: center; align-items: center; gap: 4px; font-size: 14px; line-height: 20px; color: var(--gold-soft); }
+.admin-entry button { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--text-muted); font: inherit; text-decoration: underline; cursor: pointer; }
 .big-plus:active, .big-plus:disabled { opacity: .7; }
 
 .loading-chip { width: 44px; left: 50%; top: 44.9%; }

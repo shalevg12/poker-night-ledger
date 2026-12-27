@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 
-vi.mock('../../src/data/api', () => ({ loadActiveNights: vi.fn(), createGroup: vi.fn(), createNight: vi.fn() }))
-import { createGroup, createNight, loadActiveNights } from '../../src/data/api'
+vi.mock('../../src/data/api', () => ({ loadActiveNights: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(), claimAdmin: vi.fn() }))
+import { claimAdmin, createGroup, createNight, loadActiveNights } from '../../src/data/api'
 import { forgetActiveTables } from '../../src/data/activeTables'
-import { hostToken, myGroups } from '../../src/data/hostToken'
+import { adminToken, hostToken, myGroups } from '../../src/data/hostToken'
 import { Home } from '../../src/screens/Home'
 
 const night = (id: string, name: string, hoursAgo: number, status = 'open') => ({ id, group_id: `g-${id}`, name, status, created_at: new Date(Date.now() - hoursAgo * 3600_000).toISOString() })
@@ -66,6 +66,24 @@ describe('Home', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'פתיחת שולחן' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('אין חיבור')
     expect(screen.getByRole('button', { name: 'פתיחת שולחן' })).toBeEnabled()
+  })
+  it('the admin signs in with the code, and out', async () => {
+    vi.mocked(loadActiveNights).mockResolvedValue([])
+    vi.mocked(claimAdmin).mockRejectedValueOnce(new Error('forbidden')).mockImplementationOnce(async () => adminToken.set('ADMIN'))
+    setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'כניסת אדמין' }))
+    const submit = screen.getByRole('button', { name: 'כניסה' })
+    expect(submit).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('קוד אדמין'), { target: { value: '111111' } })
+    fireEvent.click(submit)
+    expect(await screen.findByText(/הקוד שגוי/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('קוד אדמין'), { target: { value: '123456' } })
+    fireEvent.click(submit)
+    expect(await screen.findByText('מצב אדמין')).toBeInTheDocument()
+    expect(claimAdmin).toHaveBeenLastCalledWith('123456')
+    fireEvent.click(screen.getByRole('button', { name: 'יציאה' }))
+    expect(adminToken.get()).toBeNull()
+    expect(screen.getByRole('button', { name: 'כניסת אדמין' })).toBeInTheDocument()
   })
   it('keeps the way to ended nights when no table is active', async () => {
     myGroups.add({ id: 'g', name: 'x' })

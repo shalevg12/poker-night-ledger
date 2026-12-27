@@ -1,10 +1,14 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { deleteNight } from '../data/api'
+import { errorCode } from '../data/errors'
+import { adminToken } from '../data/hostToken'
 import { myTables, newTable } from '../data/tables'
 import { useNight } from '../data/useNight'
 import { computeResults, minimizeTransfers, shareText } from '../domain/settlement'
 import { FeltMessage, initial, LoadingScene, NO_SEATS, Scene } from '../table/Scene'
 import { Scroller } from '../table/Scroller'
+import { DeleteNightSheet } from '../table/sheets'
 import { Avatar } from '../ui/Avatar'
 import { Button, LinkButton } from '../ui/Button'
 import { DimScreen } from '../ui/DimScreen'
@@ -19,7 +23,8 @@ export function Settlement() {
   const from = (useLocation().state as { from?: string } | null)?.from
   const { night, players, buyIns, counts, loading, error, reload } = useNight(nightId)
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     if (!night) return
@@ -51,11 +56,25 @@ export function Settlement() {
 
   async function next() {
     setBusy(true)
-    setFailed(false)
+    setFailed(null)
     try {
       nav(`/n/${await newTable(night!.group_id)}`)
     } catch {
-      setFailed(true)
+      setFailed('אין חיבור. השולחן לא נפתח, נסו שוב')
+      setBusy(false)
+    }
+  }
+
+  async function remove() {
+    setBusy(true)
+    setFailed(null)
+    try {
+      await deleteNight(nightId)
+      myTables.remove(nightId)
+      nav(`/g/${night!.group_id}/leaderboard`, { replace: true, state: { from } })
+    } catch (e) {
+      setFailed(errorCode(e) === 'forbidden' ? 'אין לטלפון הזה הרשאה לפעולה' : 'אין חיבור. השולחן לא נמחק, נסו שוב')
+      setDeleting(false)
       setBusy(false)
     }
   }
@@ -69,7 +88,9 @@ export function Settlement() {
     </>
   )
   const leaderboard = <Button kind="ghost" icon="crown" className="full" onClick={() => nav(`/g/${night.group_id}/leaderboard`, { state: { from } })}>טבלת הדירוג</Button>
-  const toast = failed && <Toast kind="offline">אין חיבור. השולחן לא נפתח, נסו שוב</Toast>
+  const toast = failed && <Toast kind="error">{failed}</Toast>
+  const erase = adminToken.get() && <Button kind="danger" className="full" disabled={busy} onClick={() => setDeleting(true)}>מחיקת השולחן</Button>
+  const sheet = deleting && <DeleteNightSheet night={night} busy={busy} offline={false} onConfirm={remove} onClose={() => setDeleting(false)} />
 
   if (winners.length === 0) {
     return (
@@ -82,12 +103,14 @@ export function Settlement() {
         </Scene>
         <header className="table-head"><Scroller /></header>
         {toast}
-        <div className="table-dock">{leaderboard}{dock}</div>
+        <div className="table-dock">{erase}{leaderboard}{dock}</div>
+        {sheet}
       </main>
     )
   }
 
   return (
+    <>
     <DimScreen dock={dock}>
       <Scroller inline />
       <section className="winner">
@@ -126,7 +149,10 @@ export function Settlement() {
         </ul>
       </section>
       {leaderboard}
+      {erase}
       {toast}
     </DimScreen>
+    {sheet}
+    </>
   )
 }

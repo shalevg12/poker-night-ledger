@@ -6,11 +6,11 @@ vi.mock('../../src/data/useNight', () => ({ useNight: vi.fn() }))
 vi.mock('../../src/data/api', () => ({
   addBuyIn: vi.fn(), setNightStatus: vi.fn(), seatPlayer: vi.fn(), seatSelf: vi.fn(), selfBuyIn: vi.fn(), undoBuyIn: vi.fn(),
   removePlayerFromNight: vi.fn(), renamePlayer: vi.fn(), renameNight: vi.fn(), updateNightSettings: vi.fn(),
-  inviteUrl: vi.fn(), loadNight: vi.fn(), loadActiveNights: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(),
+  inviteUrl: vi.fn(), loadNight: vi.fn(), loadActiveNights: vi.fn(), deleteNight: vi.fn(), createGroup: vi.fn(), createNight: vi.fn(),
 }))
 import * as api from '../../src/data/api'
 import { forgetActiveTables } from '../../src/data/activeTables'
-import { hostToken, recoveryCode } from '../../src/data/hostToken'
+import { adminToken, hostToken, recoveryCode } from '../../src/data/hostToken'
 import { participantSeat } from '../../src/data/participantSeat'
 import { myTables } from '../../src/data/tables'
 import { useNight } from '../../src/data/useNight'
@@ -235,6 +235,20 @@ describe('LiveTable, admin', () => {
     await screen.findByRole('button', { name: /הבלוף הגדול/ })
     const tokens = within(screen.getByRole('navigation', { name: 'שולחנות פעילים' })).getAllByRole('button', { name: /פרטי השולחן/ })
     expect(tokens.map((t) => t.textContent).sort()).toEqual(['הבלוף הגדול', 'ליל האסים'])
+  })
+  it('only the system admin can delete the table, after confirming', async () => {
+    const { unmount } = setup()
+    click('הגדרות השולחן')
+    expect(screen.queryByRole('button', { name: 'מחיקת השולחן' })).toBeNull()
+    unmount()
+    adminToken.set('ADMIN')
+    setup()
+    click('הגדרות השולחן')
+    click('מחיקת השולחן')
+    expect(api.deleteNight).not.toHaveBeenCalled()
+    click('מחיקה')
+    expect(await screen.findByText('home')).toBeInTheDocument()
+    expect(api.deleteNight).toHaveBeenCalledExactlyOnceWith('n1')
   })
   it('closes an empty table after asking, and goes home without a settlement', async () => {
     setup({ players: [], seats: [], buyIns: [], bankAgorot: 0, bankChips: 0 })

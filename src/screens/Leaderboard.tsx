@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { claimHost, loadGroupHistory, type GroupHistory } from '../data/api'
 import { errorCode } from '../data/errors'
-import { hostToken, myGroups } from '../data/hostToken'
+import { canManage, myGroups } from '../data/hostToken'
 import { newTable } from '../data/tables'
 import { computeResults, cumulativeStandings, type Standing } from '../domain/settlement'
 import { Scroller } from '../table/Scroller'
@@ -29,7 +29,7 @@ export function Leaderboard() {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [recovering, setRecovering] = useState(false)
-  const isHost = !!hostToken.get(groupId)
+  const isHost = canManage(groupId)
 
   useEffect(() => {
     loadGroupHistory(groupId).then(setH).catch((e: Error) => setError(e.message))
