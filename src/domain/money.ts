@@ -13,20 +13,15 @@ export function chipsToAgorot(chips: Chips, ratio: number): Agorot {
 
 const MINUS = '\u2212'
 
+/** The ₪ comes first and the sign before it: ₪50, +₪80, −₪25. In Hebrew text show it through <Money>, which keeps that order. */
 export function formatShekels(agorot: Agorot, opts: { signed?: boolean } = {}): string {
   const abs = Math.abs(agorot)
   const whole = Math.floor(abs / 100)
   const frac = abs % 100
-  let body = whole.toLocaleString('he-IL')
+  let body = '₪' + whole.toLocaleString('he-IL')
   if (frac !== 0) body += '.' + String(frac).padStart(2, '0')
-  body += ' ₪'
-  if (opts.signed) {
-    if (agorot > 0) return '+' + body
-    if (agorot < 0) return MINUS + body
-  } else if (agorot < 0) {
-    return MINUS + body
-  }
-  return body
+  if (agorot < 0) return MINUS + body
+  return opts.signed && agorot > 0 ? '+' + body : body
 }
 
 export function formatChips(chips: Chips): string {

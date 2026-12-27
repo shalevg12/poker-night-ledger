@@ -1,21 +1,28 @@
-import { useEffect, useMemo } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { myTables, newTable } from '../data/tables'
 import { useNight } from '../data/useNight'
-import { formatShekels } from '../domain/money'
 import { computeResults, minimizeTransfers, shareText } from '../domain/settlement'
-import { ActionDock } from '../ui/ActionDock'
+import { FeltMessage, initial, LoadingScene, NO_SEATS, Scene } from '../table/Scene'
 import { Avatar } from '../ui/Avatar'
-import { GlassPanel } from '../ui/GlassPanel'
-import { GoldButton } from '../ui/GoldButton'
-import { ScreenBg } from '../ui/ScreenBg'
+import { Button, LinkButton } from '../ui/Button'
+import { DimScreen } from '../ui/DimScreen'
+import { Icon } from '../ui/Icon'
+import { Money } from '../ui/Money'
+import { Toast } from '../ui/Toast'
+import { OfflineScene, whatsapp } from './LiveTable'
 
 export function Settlement() {
   const { nightId = '' } = useParams()
   const nav = useNavigate()
-  const { night, players, buyIns, counts, loading } = useNight(nightId)
+  const from = (useLocation().state as { from?: string } | null)?.from
+  const { night, players, buyIns, counts, loading, error, reload } = useNight(nightId)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     if (!night) return
+    myTables.put(night, { openedAt: Date.now() })
     if (night.status === 'open') nav(`/n/${nightId}`, { replace: true })
     if (night.status === 'counting') nav(`/n/${nightId}/count`, { replace: true })
   }, [night, nightId, nav])
@@ -30,50 +37,89 @@ export function Settlement() {
     return { results, transfers, text: shareText(night.name, dateLabel, results, transfers) }
   }, [night, players, buyIns, counts])
 
-  if (loading || !night || !data) return <main style={{ padding: 24 }}>טוען…</main>
+  if (loading) return <LoadingScene />
+  if (error) return <main className="table-screen"><Scene seats={NO_SEATS}><FeltMessage title="השולחן לא נמצא">בקשו מהמנהל לשלוח את הקישור שוב</FeltMessage></Scene></main>
+  if (!night || !data) return <OfflineScene onRetry={reload} />
+  if (night.status !== 'closed') return <LoadingScene />
+
   const { results, transfers, text } = data
-  const top = results.length ? results[0].net : 0
-  const winners = results.filter((r) => r.net === top && top > 0)
-  const nameOf = (id: string) => players.find((p) => p.id === id)
-  const headline = winners.length === 0 ? 'ערב מאוזן' : winners.length === 1 ? `${winners[0].name} לוקח את הערב` : `${winners.map((w) => w.name).join(' ו')} לוקחים את הערב`
+  const top = results[0]?.net ?? 0
+  const winners = results.filter((r) => top > 0 && r.net === top)
+  const player = (id: string) => players.find((p) => p.id === id)
+  const face = (id: string, size: number, glow = false) => <Avatar initial={initial(player(id)?.name ?? '')} colorIndex={player(id)?.color_index ?? 0} size={size} glow={glow} />
+
+  async function next() {
+    setBusy(true)
+    setFailed(false)
+    try {
+      nav(`/n/${await newTable(night!.group_id)}`)
+    } catch {
+      setFailed(true)
+      setBusy(false)
+    }
+  }
+
+  const dock = (
+    <>
+      <LinkButton icon="whatsapp" href={whatsapp(text)}>שיתוף בוואטסאפ</LinkButton>
+      {from
+        ? <Button kind="ghost" className="side" onClick={() => nav(`/n/${from}`)}>חזרה לשולחן</Button>
+        : <Button kind="ghost" className="side" loading={busy} onClick={next}>שולחן חדש</Button>}
+    </>
+  )
+  const toast = failed && <Toast kind="offline">אין חיבור. השולחן לא נפתח, נסו שוב</Toast>
+
+  if (winners.length === 0) {
+    return (
+      <main className="table-screen">
+        <Scene seats={[]}>
+          <img className="even-bank" src="/assets/table/bank.png" alt="" />
+          <FeltMessage low title="ערב מאוזן">כולם סיימו עם מה שהביאו. אין מה להעביר</FeltMessage>
+        </Scene>
+        {toast}
+        <div className="table-dock">{dock}</div>
+      </main>
+    )
+  }
 
   return (
-    <main style={{ padding: 20, paddingBottom: 120, maxWidth: 420, margin: '0 auto' }}>
-      <ScreenBg variant="dim" />
-      <GlassPanel style={{ padding: 20, textAlign: 'center', marginBottom: 14 }}>
-        {winners.length > 0 && <div style={{ fontSize: 28 }}>👑</div>}
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 8, margin: '6px 0' }}>
-          {winners.map((w) => <Avatar key={w.playerId} initial={w.name[0]} colorIndex={nameOf(w.playerId)?.color_index ?? 0} size={64} glow />)}
-        </div>
-        <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 900 }}>{headline}</div>
-        {winners.length > 0 && <div style={{ color: 'var(--win)', fontSize: 28, fontWeight: 800 }}>{formatShekels(top, { signed: true })}</div>}
-      </GlassPanel>
+    <DimScreen dock={dock}>
+      <section className="winner">
+        <Icon name="crown" />
+        <div className="winner-faces">{winners.map((w) => <span key={w.playerId}>{face(w.playerId, 76, true)}</span>)}</div>
+        <h1>המקום הראשון: {winners.map((w, i) => <Fragment key={w.playerId}>{i > 0 && (i === winners.length - 1 ? ' ו' : ', ')}<bdi>{w.name}</bdi></Fragment>)}</h1>
+        <div className="winner-amount win"><Money agorot={top} signed /></div>
+      </section>
 
-      <div style={{ display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr', marginBottom: 14 }}>
-        {results.map((r) => (
-          <GlassPanel key={r.playerId} data-testid="result" style={{ padding: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Avatar initial={r.name[0]} colorIndex={nameOf(r.playerId)?.color_index ?? 0} size={30} />
-            <div style={{ flex: 1 }}>{r.name}</div>
-            <div style={{ color: r.net >= 0 ? 'var(--win)' : 'var(--loss)', fontWeight: 700 }}>{formatShekels(r.net, { signed: true })}</div>
-          </GlassPanel>
-        ))}
-      </div>
+      <section>
+        <h2 className="section-title">מי משלם למי</h2>
+        <ul className="stack-list">
+          {transfers.map((t) => (
+            <li key={`${t.from}-${t.to}`} className="card-row transfer" data-testid="transfer">
+              <bdi className="strong ellipsis">{player(t.from)?.name}</bdi>
+              {face(t.from, 34)}
+              <span role="img" aria-label="תשלום אל"><Icon name="arrow-left" /></span>
+              {face(t.to, 34)}
+              <bdi className="strong ellipsis">{player(t.to)?.name}</bdi>
+              <span className="amount"><Money agorot={t.amount} /></span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-      <div style={{ color: 'var(--muted)', margin: '0 0 8px' }}>מי משלם למי</div>
-      <div style={{ display: 'grid', gap: 8 }}>
-        {transfers.length === 0 && <GlassPanel style={{ padding: 12 }}>אין העברות</GlassPanel>}
-        {transfers.map((t, i) => (
-          <GlassPanel key={i} data-testid="transfer" style={{ padding: 12, display: 'flex', justifyContent: 'space-between' }}>
-            <span>{`${nameOf(t.from)?.name} ← ${nameOf(t.to)?.name}`}</span>
-            <strong>{formatShekels(t.amount)}</strong>
-          </GlassPanel>
-        ))}
-      </div>
-
-      <ActionDock>
-        <a className="gold-btn" style={{ textDecoration: 'none' }} href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">שתף בוואטסאפ</a>
-        <GoldButton onClick={() => nav(`/g/${night.group_id}/leaderboard`)}>סגור ערב</GoldButton>
-      </ActionDock>
-    </main>
+      <section>
+        <h2 className="section-title">איך כל אחד סיים</h2>
+        <ul className="results">
+          {results.map((r) => (
+            <li key={r.playerId} className="card-row result" data-testid="result">
+              {face(r.playerId, 34)}
+              <bdi className="strong ellipsis grow">{r.name}</bdi>
+              <span className={`amount ${r.net < 0 ? 'danger' : r.net > 0 ? 'win' : ''}`}><Money agorot={r.net} signed /></span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {toast}
+    </DimScreen>
   )
 }

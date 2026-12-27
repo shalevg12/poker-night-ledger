@@ -1,17 +1,57 @@
 @import url('https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700;900&family=Heebo:wght@400;500;700;800&display=swap');
 
 :root {
-  --felt: #0B1A14;
-  --surface: #12261D;
-  --surface-2: #1A3329;
-  --gold: linear-gradient(135deg, #FFE7A3 0%, #E0B65A 50%, #A97A26 100%);
-  --gold-solid: #E0B65A;
-  --text: #F3EFE4;
-  --muted: #9BB0A5;
-  --win: #7DF0A6;
-  --loss: #FF8A80;
+  /* Colours, named as in the Figma file */
+  --text-primary: #f3efe4;
+  --text-muted: #9bb0a5;
+  --text-on-gold: #1a1408;
+  --text-danger: #ff9c93;
+  --text-on-avatar: #fff;
+  --state-win: #5fd08a;
+  --bg-felt: #0b1a14;
+  --bg-plate: #07110de0;
+  --bg-scrim: #030806b3;
+  --bg-field: #06100c;
+  --bg-sheet: #0c1b15f5;
+  --bg-surface: #12261d;
+  --bg-surface-2: #1a3329;
+  --line-subtle: #24403a;
+  --line-gold: #e0b65a73;
+  --gold-soft: #f1dfa8;
+  --gold-base: #d4af5a;
+  --gold-1: #ffe7a3;
+  --gold-2: #e0b65a;
+  --gold-3: #b98a34;
+  --token-felt-1: #1f6b47;
+  --token-felt-2: #0d3a26;
+  --token-closed-1: #22332b;
+  --token-closed-2: #14211b;
+  --token-rail: #5a3218;
+
+  --gold-metal: linear-gradient(166deg, var(--gold-1) 14.286%, var(--gold-2) 50%, var(--gold-3) 85.714%);
+  --shadow-plate: 0 4px 10px #00000099;
+  --shadow-glow: 0 0 18px #ffd27abf, 0 4px 8px #00000099;
+  --shadow-sheet: 0 -12px 40px #000000b2;
+  --shadow-gold: inset 0 2px 0 #ffffff8c, inset 0 -3px 0 #5a3a0559, 0 6px 20px #e0b65a52;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-sheet: 28px;
+  --radius-full: 999px;
+
   --font-ui: 'Heebo', system-ui, sans-serif;
   --font-display: 'Frank Ruhl Libre', serif;
+
+  /* Names used by the group screens that predate the table */
+  --felt: var(--bg-felt);
+  --surface: var(--bg-surface);
+  --surface-2: var(--bg-surface-2);
+  --gold: linear-gradient(135deg, #FFE7A3 0%, #E0B65A 50%, #A97A26 100%);
+  --gold-solid: var(--gold-2);
+  --text: var(--text-primary);
+  --muted: var(--text-muted);
+  --win: var(--state-win);
+  --loss: var(--text-danger);
 }
 
 * { box-sizing: border-box; }
@@ -53,8 +93,8 @@ button { font-family: inherit; }
 }
 
 .screen-bg { position: fixed; inset: 0; z-index: -1; background: radial-gradient(ellipse at 50% 40%, #1d4a36 0%, #0f2a1f 55%, #07110c 100%) center / cover no-repeat; }
-.screen-bg.table { background-image: url('/assets/table.png'), radial-gradient(ellipse at 50% 40%, #1d4a36 0%, #0f2a1f 55%, #07110c 100%); }
-.screen-bg.dim { background-image: url('/assets/table.png'), radial-gradient(ellipse at 50% 40%, #1d4a36 0%, #0f2a1f 55%, #07110c 100%); filter: blur(10px); transform: scale(1.05); }
+.screen-bg.table { background-image: url('/assets/table/scene.jpg'), radial-gradient(ellipse at 50% 40%, #1d4a36 0%, #0f2a1f 55%, #07110c 100%); }
+.screen-bg.dim { background-image: url('/assets/table/scene.jpg'), radial-gradient(ellipse at 50% 40%, #1d4a36 0%, #0f2a1f 55%, #07110c 100%); filter: blur(10px); transform: scale(1.05); }
 .screen-bg-overlay { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(to bottom, rgba(0,0,0,.45), rgba(0,0,0,0) 25%, rgba(0,0,0,0) 70%, rgba(0,0,0,.55)), rgba(5, 12, 9, 0.62); }
 
 .chip-stack { position: relative; display: inline-flex; flex-direction: column-reverse; align-items: center; }
@@ -66,4 +106,5 @@ button { font-family: inherit; }
 .chip.red { --top: #A82727; --top-hi: #FF8A80; --side: #7a1818; }
 .chip.black { --top: #1c1c1c; --top-hi: #555; --side: #0d0d0d; }
 
-.avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 800; border: 2px solid rgba(255,231,163,.7); }
+.avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; border-radius: 50%; color: var(--text-on-avatar); font-weight: 800; border: 2px solid var(--gold-soft); }
+.avatar.glow { box-shadow: var(--shadow-glow); }

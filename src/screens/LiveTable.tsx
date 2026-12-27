@@ -1,157 +1,382 @@
-import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { addBuyIn, setNightStatus } from '../data/api'
-import { useNight } from '../data/useNight'
-import { chipsToAgorot, formatChips, formatShekels } from '../domain/money'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import {
+  addBuyIn, inviteUrl, loadNights, removePlayerFromNight, renameNight, renamePlayer, seatPlayer, seatSelf,
+  selfBuyIn, setNightStatus, undoBuyIn, updateNightSettings, type BuyIn, type Player,
+} from '../data/api'
+import { errorCode, type ErrorCode } from '../data/errors'
+import { participantSeat } from '../data/participantSeat'
+import { myTables, ownTable, type MyTable } from '../data/tables'
+import { useNight, type LastBuyIn } from '../data/useNight'
+import { formatChips } from '../domain/money'
 import { countdownLabel } from '../domain/time'
-import { ActionDock } from '../ui/ActionDock'
-import { Avatar } from '../ui/Avatar'
-import { ChipStack } from '../ui/ChipStack'
-import { GlassPanel } from '../ui/GlassPanel'
-import { GoldButton } from '../ui/GoldButton'
-import { ScreenBg } from '../ui/ScreenBg'
+import { peopleOf } from '../table/people'
+import { FeltMessage, LoadingScene, NO_SEATS, Scene, type SeatView } from '../table/Scene'
+import { Scroller } from '../table/Scroller'
+import { AmountSheet, DetailsSheet, PlayerSheet, RemoveSheet, RenameSheet, SeatSheet, SettingsSheet, type Settings } from '../table/sheets'
+import { Button, IconButton, LinkButton } from '../ui/Button'
+import { Money } from '../ui/Money'
+import { Toast, type ToastKind } from '../ui/Toast'
 
-/** Seat positions (percent) around the oval; first seat at the bottom, going around. */
-export function seatPosition(i: number, n: number) {
-  const a = Math.PI / 2 + (2 * Math.PI * i) / n
-  return { left: `${50 + 38 * Math.cos(a)}%`, top: `${48 + 34 * Math.sin(a)}%` }
-}
+const TOAST_MS = 4000
+
+type OpenSheet =
+  | { kind: 'seat'; seat: number; self: boolean }
+  | { kind: 'player' | 'amount' | 'rename' | 'remove'; playerId: string }
+  | { kind: 'settings' }
+  | { kind: 'details'; table: MyTable }
 
 export function LiveTable() {
   const { nightId = '' } = useParams()
+  return <Table key={nightId} nightId={nightId} />
+}
+
+function Table({ nightId }: { nightId: string }) {
   const nav = useNavigate()
-  const { night, players, buyIns, isHost, bankAgorot, bankChips, lastBuyIn, loading, error } = useNight(nightId)
+  const location = useLocation()
+  const [params] = useSearchParams()
+  const inviteParam = params.get('i')
+  const { night, players, seats, buyIns, counts, isHost, bankAgorot, bankChips, lastBuyIn, loading, error, offline, reload } = useNight(nightId)
+
+  const [tables, setTables] = useState(() => myTables.list())
+  const [mySeat, setMySeat] = useState(() => participantSeat.get(nightId))
+  const [sheet, setSheet] = useState<OpenSheet | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ kind: ToastKind; text: ReactNode } | null>(null)
+  const [fresh, setFresh] = useState<LastBuyIn | null>(null)
+  const [share, setShare] = useState<string | null>(null)
   const [now, setNow] = useState(() => new Date())
-  const [sheet, setSheet] = useState(false)
-  const [pick, setPick] = useState<string>('')
-  const [amount, setAmount] = useState('')
-  const [toast, setToast] = useState<{ name: string; agorot: number; playerId: string } | null>(null)
-  const [err, setErr] = useState('')
+  const celebrated = useRef<string | undefined>(undefined)
+  const mine = useRef(false)
+  const writing = useRef(false)
 
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 20000)
+    const t = setInterval(() => setNow(new Date()), 20_000)
     return () => clearInterval(t)
   }, [])
 
+  // Everyone follows the night to its count and settlement.
+  useEffect(() => {
+    if (night?.status === 'counting') nav(`/n/${nightId}/count`, { replace: true })
+    if (night?.status === 'closed') nav(`/n/${nightId}/settle`, { replace: true })
+  }, [night?.status, nightId, nav])
+
   useEffect(() => {
     if (!night) return
-    if (night.status === 'counting') nav(`/n/${nightId}/count`, { replace: true })
-    if (night.status === 'closed') nav(`/n/${nightId}/settle`, { replace: true })
-  }, [night, nightId, nav])
+    myTables.put(night, { openedAt: Date.now(), invite: inviteParam ?? undefined })
+    setTables(myTables.list())
+  }, [night, inviteParam])
 
   useEffect(() => {
-    if (!lastBuyIn) return
+    if (error?.message !== 'not_found') return
+    myTables.remove(nightId)
+    setTables(myTables.list())
+  }, [error, nightId])
+
+  // Names and statuses of the other tables may have changed since they were last open.
+  useEffect(() => {
+    let alive = true
+    loadNights(myTables.list().map((t) => t.id)).then((nights) => {
+      for (const n of nights) if (myTables.get(n.id)) myTables.put(n)
+      if (alive) setTables(myTables.list())
+    }).catch(() => { /* the stored labels are good enough */ })
+    return () => { alive = false }
+  }, [])
+
+  // Arriving from another table's token opens this table's details.
+  const loaded = !!night
+  const wantsDetails = !!(location.state as { details?: boolean } | null)?.details
+  useEffect(() => {
+    if (!loaded || !wantsDetails) return
+    const table = myTables.get(nightId)
+    if (table) setSheet({ kind: 'details', table })
+    nav({ pathname: location.pathname, search: location.search }, { replace: true, state: null })
+  }, [loaded, wantsDetails, nightId, nav, location.pathname, location.search])
+
+  const open = night?.status === 'open'
+  useEffect(() => {
+    if (!isHost || !open || share || offline) return
+    let alive = true
+    inviteUrl(nightId).then((url) => { if (alive) setShare(url) }).catch(() => { /* retried after the next reconnect */ })
+    return () => { alive = false }
+  }, [isHost, open, share, offline, nightId])
+
+  useEffect(() => {
+    if (!lastBuyIn || celebrated.current === lastBuyIn.id) return
     const p = players.find((x) => x.id === lastBuyIn.playerId)
-    setToast({ name: p?.name ?? '', agorot: lastBuyIn.agorot, playerId: lastBuyIn.playerId })
-    const t = setTimeout(() => setToast(null), 4000)
+    if (!p) return // the name arrives with the next load
+    celebrated.current = lastBuyIn.id
+    const first = buyIns.filter((b) => b.player_id === p.id).length === 1
+    setFresh(lastBuyIn)
+    setToast({
+      kind: 'chip',
+      text: <><bdi>{p.name}</bdi>: {first ? 'כניסה של ' : 'עוד '}<Money agorot={lastBuyIn.agorot} />{first ? '' : ' בקופה'}{mine.current && !first && '. טעות? המנהל יכול לבטל'}</>,
+    })
+    mine.current = false
+  }, [lastBuyIn, players, buyIns])
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => { setToast(null); setFresh(null) }, TOAST_MS)
     return () => clearTimeout(t)
-  }, [lastBuyIn, players])
+  }, [toast])
 
-  if (loading) return <main style={{ padding: 24 }}>טוען…</main>
-  if (error || !night) return <main style={{ padding: 24 }}>הערב לא נמצא</main>
+  if (loading) return <LoadingScene />
 
-  const ratio = night.ratio
-  const chipsOf = (id: string) => (buyIns.filter((b) => b.player_id === id).reduce((s, b) => s + b.agorot, 0) * ratio) / 100
-  const label = night.ends_at ? countdownLabel(new Date(night.ends_at), now) : null
-  const over = !!night.ends_at && label === null
-
-  function openSheet() {
-    setPick(players[0]?.id ?? '')
-    setAmount(String(night!.default_buyin_agorot / 100))
-    setErr('')
-    setSheet(true)
+  if (error) {
+    return (
+      <main className="table-screen">
+        <Scene seats={NO_SEATS}><FeltMessage title="השולחן לא נמצא">בקשו מהמנהל לשלוח את הקישור שוב</FeltMessage></Scene>
+        {toast && <Toast kind={toast.kind}>{toast.text}</Toast>}
+        <div className="table-dock">
+          <Button icon="plus" loading={busy === 'own'} onClick={() => run('own', async () => { nav(`/n/${await ownTable()}`, { replace: true }) })}>פתיחת שולחן משלי</Button>
+        </div>
+      </main>
+    )
   }
 
-  async function confirm() {
-    const agorot = Math.round(Number(amount) * 100)
-    if (!pick || !(agorot > 0)) return
+  if (!night) return <OfflineScene onRetry={reload} />
+  if (!open) return <LoadingScene />
+
+  const people = peopleOf({ players, seats, buyIns })
+  const bySeat: SeatView[] = Array.from({ length: 9 }, (_, i) => {
+    const p = people.find((x) => x.seat.seat_index === i)
+    return p ? { player: p.player, buyIns: p.buyIns, chips: (p.agorot * night.ratio) / 100 } : null
+  })
+  const full = bySeat.every(Boolean)
+  const invite = inviteParam ?? myTables.get(nightId)?.invite
+  const me = isHost ? undefined : people.find((p) => p.player.id === mySeat?.playerId)
+  const canSit = !isHost && !me && !!invite
+  const sheetPerson = sheet && 'playerId' in sheet ? people.find((p) => p.player.id === sheet.playerId) : undefined
+  const table = tables.find((t) => t.id === nightId)
+  const ends = night.ends_at ? countdownLabel(new Date(night.ends_at), now) : undefined
+  const common = { busy: busy !== null, offline }
+
+  /** Runs one write at a time. Codes in `on` are handled by the caller, the rest in one place. */
+  async function run(name: string, write: () => Promise<void>, on: Partial<Record<ErrorCode, () => void>> = {}): Promise<void> {
+    if (writing.current) return
+    writing.current = true
+    setBusy(name)
     try {
-      await addBuyIn(nightId, pick, agorot)
-      setSheet(false)
-    } catch (e) { setErr((e as Error).message) }
+      await write()
+    } catch (e) {
+      const code = errorCode(e)
+      if (on[code]) on[code]()
+      else handle(code)
+    } finally {
+      writing.current = false
+      setBusy(null)
+    }
   }
 
-  async function startCount() {
-    await setNightStatus(nightId, 'counting')
-    nav(`/n/${nightId}/count`)
+  function handle(code: ErrorCode) {
+    const text: Partial<Record<ErrorCode, string>> = {
+      network: 'אין חיבור. הפעולה לא נשמרה',
+      forbidden: 'אין לטלפון הזה הרשאה לפעולה',
+      bad_name: 'השם צריך להיות באורך 1 עד 40 תווים',
+      not_open: 'המשחק נעצר לספירה',
+      closed: 'הערב כבר נסגר',
+    }
+    setToast({ kind: code === 'network' ? 'offline' : 'error', text: text[code] ?? 'הפעולה לא נשמרה. נסו שוב' })
+    void reload()
   }
+
+  const close = () => { setSheet(null); setNameError(null) }
+  const taken = (name: string) => () => setNameError(`כבר יש ${name} בשולחן. הוסיפו אות או כינוי`)
+
+  function sit(seat: number, self: boolean, name: string) {
+    void run('seat', async () => {
+      if (self) {
+        await seatSelf(nightId, invite!, seat, name)
+        setMySeat(participantSeat.get(nightId))
+        await reload()
+      } else {
+        await seatPlayer(nightId, seat, name)
+        await reload()
+      }
+      close()
+    }, {
+      name_taken: taken(name),
+      seat_taken: () => { close(); setToast({ kind: 'error', text: 'הכיסא נתפס, בחרו אחר' }); void reload() },
+      ...(self && {
+        forbidden: () => { close(); myTables.clearInvite(nightId); setToast({ kind: 'error', text: 'הקישור לא תקף. בקשו מהמנהל לשלוח אותו שוב' }) },
+      }),
+    })
+  }
+
+  function rebuy(playerId: string, agorot: number, then?: () => void) {
+    void run('rebuy', async () => {
+      await addBuyIn(nightId, playerId, agorot)
+      await reload()
+      then?.()
+    })
+  }
+
+  function rebuySelf() {
+    if (offline) return
+    void run('self', async () => {
+      mine.current = true
+      await selfBuyIn(nightId)
+      await reload()
+    }, {
+      forbidden: () => {
+        mine.current = false
+        participantSeat.clear(nightId)
+        setMySeat(null)
+        setToast({ kind: 'error', text: 'הכיסא שלך התפנה. אפשר לבחור כיסא מחדש' })
+        void reload()
+      },
+    })
+  }
+
+  function undo(player: Player, b: BuyIn) {
+    void run('undo', async () => {
+      await undoBuyIn(nightId, b.id)
+      await reload()
+      setToast({ kind: 'chip', text: <><bdi>{player.name}</bdi>: כניסה של <Money agorot={b.agorot} /> בוטלה</> })
+    }, { not_found: () => void reload() })
+  }
+
+  function remove(player: Player) {
+    void run('remove', async () => {
+      await removePlayerFromNight(nightId, player.id)
+      await reload()
+      close()
+      setToast({ kind: 'chip', text: <>הכניסות של <bdi>{player.name}</bdi> נמחקו מהקופה</> })
+    }, { not_in_night: () => { close(); void reload() } })
+  }
+
+  function rename(playerId: string, name: string) {
+    void run('rename', async () => {
+      await renamePlayer(night!.group_id, playerId, name)
+      await reload()
+      close()
+    }, { name_taken: taken(name) })
+  }
+
+  function saveSettings(s: Settings) {
+    void run('settings', async () => {
+      if (s.name !== night!.name) await renameNight(nightId, s.name)
+      await updateNightSettings(nightId, s)
+      await reload()
+      close()
+    })
+  }
+
+  function startCount() {
+    void run('count', async () => {
+      await setNightStatus(nightId, 'counting')
+      nav(`/n/${nightId}/count`)
+    })
+  }
+
+  function openPlayer(p: Player) {
+    if (isHost) setSheet({ kind: 'player', playerId: p.id })
+    else if (p.id === me?.player.id) rebuySelf()
+    else if (table) setSheet({ kind: 'details', table })
+  }
+
+  function openToken(t: MyTable) {
+    if (t.id === nightId || t.status === 'closed') setSheet({ kind: 'details', table: t })
+    else nav(`/n/${t.id}`, { state: { details: true } })
+  }
+
+  const onEmpty = offline ? null
+    : isHost ? (seat: number) => setSheet({ kind: 'seat', seat, self: false })
+    : canSit ? (seat: number) => setSheet({ kind: 'seat', seat, self: true })
+    : null
+  const buyinText = <Money agorot={night.default_buyin_agorot} />
 
   return (
-    <main style={{ position: 'relative', height: '100%', overflow: 'hidden' }}>
-      <ScreenBg variant="table" />
-      <header style={{ position: 'absolute', top: 16, insetInline: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <GlassPanel style={{ padding: '8px 14px' }}>
-          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>{night.name}</div>
-          <div style={{ color: 'var(--muted)', fontSize: 12 }}>{`1 ₪ = ${ratio} זיטונים`}</div>
-        </GlassPanel>
-        {night.ends_at && (
-          <GlassPanel style={{ padding: '8px 14px', color: over ? 'var(--loss)' : 'var(--text)' }}>
-            {over ? 'הזמן נגמר' : `${label} לסיום`}
-          </GlassPanel>
-        )}
-      </header>
+    <main className="table-screen">
+      <div inert={!!sheet}>
+        <Scene seats={bySeat} onEmpty={onEmpty} emptyLabel={isHost ? 'להושבת שחקן' : 'להתיישבות'} onPlayer={openPlayer} meId={me?.player.id} fresh={fresh}>
+          {people.length === 0 && isHost ? (
+            <FeltMessage title="השולחן מוכן">הקישו + על כיסא כדי להושיב שחקן עם כניסה של {buyinText}</FeltMessage>
+          ) : (
+            <div className="bank">
+              {bankAgorot > 0 && <img src="/assets/table/bank.png" alt="" />}
+              <div className="bank-amount" data-testid="bank"><Money agorot={bankAgorot} /></div>
+              <div className="bank-chips">{formatChips(bankChips)} ז׳יטונים בקופה</div>
+            </div>
+          )}
+        </Scene>
 
-      <div style={{ position: 'absolute', inset: 0 }}>
-        {players.map((p, i) => (
-          <div key={p.id} data-testid="seat" style={{ position: 'absolute', transform: 'translate(-50%, -50%)', textAlign: 'center', ...seatPosition(i, players.length) }}>
-            <Avatar initial={p.name[0]} colorIndex={p.color_index} size={44} glow={toast?.playerId === p.id} />
-            <GlassPanel style={{ padding: '2px 8px', fontSize: 12, marginTop: 4 }}>
-              <div>{p.name}</div>
-              <div data-testid="seat-amount" style={{ color: 'var(--gold-solid)', fontWeight: 700 }}>{formatChips(chipsOf(p.id))}</div>
-            </GlassPanel>
-            <ChipStack scale={0.5} />
+        <header className="table-head">
+          <Scroller tables={tables} activeId={nightId} onOpen={openToken} />
+          {isHost && <IconButton icon="pencil-gold" label="הגדרות השולחן" disabled={offline} onClick={() => setSheet({ kind: 'settings' })} />}
+          <div className="table-title">
+            <h1><bdi>{night.name}</bdi></h1>
+            <p>₪1 = {night.ratio} ז׳יטונים · כניסה {buyinText}</p>
+            {ends !== undefined && <p className={ends === null ? 'danger' : undefined}>{ends === null ? 'הזמן נגמר' : <>עוד <bdi dir="ltr">{ends}</bdi> לסיום</>}</p>}
           </div>
-        ))}
+        </header>
 
-        <div style={{ position: 'absolute', left: '50%', top: '48%', transform: 'translate(-50%, -50%)', textAlign: 'center' }}>
-          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
-            <ChipStack scale={0.7} colors={['gold', 'red', 'gold', 'black', 'gold']} />
-            <ChipStack scale={0.7} colors={['red', 'gold', 'red']} />
-          </div>
-          <div style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 900 }}>{formatShekels(bankAgorot)}</div>
-          <div style={{ fontSize: 12, color: 'var(--muted)' }}>{`${formatChips(bankChips)} זיטונים בקופה`}</div>
+        <div className="table-dock">
+          {offline ? (
+            <>
+              <Button onClick={() => void reload()}>ניסיון נוסף</Button>
+              {isHost && <Button kind="ghost" icon="flag" className="side" disabled>סיום</Button>}
+            </>
+          ) : isHost ? (
+            <>
+              {share
+                ? <LinkButton icon="whatsapp" href={whatsapp(`בואו לשולחן ״${night.name}״. בוחרים כיסא כאן: ${share}`)}>הזמנה בוואטסאפ</LinkButton>
+                : <Button icon="whatsapp" disabled>הזמנה בוואטסאפ</Button>}
+              <Button kind="ghost" icon="flag" className="side" disabled={people.length === 0 || busy === 'count'} onClick={startCount}>סיום</Button>
+            </>
+          ) : me ? (
+            <Button icon="plus" loading={busy === 'self'} onClick={rebuySelf}>עוד {buyinText} ל<bdi>{me.player.name}</bdi></Button>
+          ) : full ? (
+            <Hint title="השולחן מלא">אפשר לצפות. המנהל יכול לפנות כיסא</Hint>
+          ) : canSit ? (
+            <Hint title="בחרו כיסא פנוי">הקישו + ותתיישבו עם כניסה של {buyinText}</Hint>
+          ) : (
+            <Hint title="צפייה בשולחן">כדי להתיישב, בקשו מהמנהל קישור הזמנה</Hint>
+          )}
         </div>
       </div>
 
-      {toast && (
-        <GlassPanel role="status" style={{ position: 'absolute', top: 84, left: '50%', transform: 'translateX(-50%)', padding: '8px 16px' }}>
-          {`${toast.name} נכנס/ה ${formatShekels(toast.agorot)}`}
-        </GlassPanel>
-      )}
+      {offline ? <Toast kind="offline">אין חיבור. מה שמוצג עלול להיות ישן</Toast> : toast && <Toast kind={toast.kind}>{toast.text}</Toast>}
 
-      <ActionDock>
-        {isHost ? (
-          <>
-            <GoldButton withChips onClick={openSheet}>+ כניסה</GoldButton>
-            <GoldButton onClick={startCount}>ספירה</GoldButton>
-          </>
-        ) : (
-          <span style={{ color: 'var(--muted)' }}>צפייה חיה</span>
-        )}
-      </ActionDock>
-
-      {sheet && (
-        <GlassPanel role="dialog" aria-label="כניסה חדשה" style={{ position: 'absolute', insetInline: 16, bottom: 100, padding: 16, display: 'grid', gap: 10, background: 'rgba(10,22,17,.92)' }}>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            {players.map((p) => (
-              <button key={p.id} type="button" aria-pressed={pick === p.id} onClick={() => setPick(p.id)}
-                style={{ background: 'none', border: 0, color: 'var(--text)', opacity: pick === p.id ? 1 : 0.45 }}>
-                <Avatar initial={p.name[0]} colorIndex={p.color_index} size={40} glow={pick === p.id} />
-                <div>{p.name}</div>
-              </button>
-            ))}
-          </div>
-          <label>סכום (₪)
-            <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} style={{ display: 'block', width: '100%' }} />
-          </label>
-          <div style={{ color: 'var(--muted)', fontSize: 12 }}>{formatChips(Math.round(Number(amount || 0) * ratio))} זיטונים · {formatShekels(chipsToAgorot(Math.round(Number(amount || 0) * ratio), ratio))}</div>
-          {err && <div role="alert" style={{ color: 'var(--loss)' }}>{err}</div>}
-          <div style={{ display: 'flex', gap: 8 }}>
-            <GoldButton onClick={confirm}>אשר</GoldButton>
-            <button type="button" onClick={() => setSheet(false)}>בטל</button>
-          </div>
-        </GlassPanel>
+      {sheet?.kind === 'seat' && <SeatSheet {...common} night={night} self={sheet.self} error={nameError} onEdit={() => setNameError(null)} onSubmit={(name) => sit(sheet.seat, sheet.self, name)} onClose={close} />}
+      {sheet?.kind === 'settings' && <SettingsSheet {...common} night={night} onSubmit={saveSettings} onClose={close} />}
+      {sheet?.kind === 'details' && (
+        <DetailsSheet table={sheet.table} live={sheet.table.id === nightId ? { night, players, seats, buyIns, counts } : undefined}
+          onSettlement={() => nav(`/n/${sheet.table.id}/settle`, { state: { from: nightId } })} onClose={close} />
       )}
+      {sheet && sheetPerson && (() => {
+        const back = () => { setNameError(null); setSheet({ kind: 'player', playerId: sheetPerson.player.id }) }
+        const go = (kind: 'amount' | 'rename' | 'remove') => () => setSheet({ kind, playerId: sheetPerson.player.id })
+        switch (sheet.kind) {
+          case 'player': return (
+            <PlayerSheet {...common} rebuying={busy === 'rebuy'} night={night} person={sheetPerson} onClose={close}
+              onRebuy={() => rebuy(sheetPerson.player.id, night.default_buyin_agorot, close)} onUndo={(b) => undo(sheetPerson.player, b)}
+              onOther={go('amount')} onRename={go('rename')} onRemove={go('remove')} />
+          )
+          case 'amount': return <AmountSheet {...common} night={night} person={sheetPerson} onClose={back} onSubmit={(a) => rebuy(sheetPerson.player.id, a, close)} />
+          case 'rename': return <RenameSheet {...common} person={sheetPerson} error={nameError} onEdit={() => setNameError(null)} onClose={back} onSubmit={(name) => rename(sheetPerson.player.id, name)} />
+          case 'remove': return <RemoveSheet {...common} person={sheetPerson} onClose={back} onConfirm={() => remove(sheetPerson.player)} />
+        }
+      })()}
+    </main>
+  )
+}
+
+export const whatsapp = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`
+
+function Hint({ title, children }: { title: string; children: ReactNode }) {
+  return <div className="hint"><strong>{title}</strong><span>{children}</span></div>
+}
+
+/** Nothing could be read yet, so there is no table to show behind the message. */
+export function OfflineScene({ onRetry }: { onRetry: () => void }) {
+  return (
+    <main className="table-screen">
+      <Scene seats={NO_SEATS} />
+      <Toast kind="offline">אין חיבור. לא הצלחנו לפתוח את השולחן</Toast>
+      <div className="table-dock"><Button onClick={onRetry}>ניסיון נוסף</Button></div>
     </main>
   )
 }

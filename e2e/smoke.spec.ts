@@ -1,37 +1,92 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 
 // Needs VITE_SUPABASE_URL/ANON_KEY pointing at a Supabase with migrations applied.
-test.use({ viewport: { width: 375, height: 812 } })
+const phone = { viewport: { width: 375, height: 812 } }
+test.use(phone)
+test.setTimeout(60_000) // two phones wait for each other; without realtime they poll
 
-test('full night: group, buy-ins, count mismatch then balance, settle', async ({ page }) => {
+async function seat(page: Page, chair: number, name: string) {
+  await page.getByRole('button', { name: `כיסא ${chair} פנוי` }).click()
+  await page.getByLabel('שם השחקן').fill(name)
+  await page.getByRole('button', { name: /להושיב עם/ }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+test('full night: open on a table, seat, invite, re-buy, undo, count, settle', async ({ page, browser }) => {
+  // The app opens straight on a new table.
   await page.goto('/')
-  await page.getByLabel('שם החבורה').fill('חבורת בדיקה')
-  await page.getByLabel(/שחקנים/).fill('שלו\nדני\nאבי\nיוסי')
-  await page.getByRole('button', { name: 'צור חבורה' }).click()
-  await expect(page.getByText('קוד שחזור למארח')).toBeVisible()
-  await page.getByRole('button', { name: 'המשך' }).click()
-  await page.getByRole('button', { name: /פתח ערב/ }).click()
+  await expect(page.getByText('השולחן מוכן')).toBeVisible()
+  const table = page.url()
 
-  const buyIn = async (name: string, amount: string) => {
-    await page.getByRole('button', { name: /\+ כניסה/ }).click()
-    await page.getByRole('dialog').getByRole('button', { name }).click()
-    await page.getByLabel('סכום (₪)').fill(amount)
-    await page.getByRole('button', { name: 'אשר' }).click()
+  // The admin seats three players with ₪50 each.
+  await seat(page, 1, 'שלו')
+  await seat(page, 2, 'דני')
+  await seat(page, 4, 'אבי')
+  await expect(page.getByTestId('bank')).toHaveText('₪150')
+
+  // A name that is already at the table is refused.
+  await page.getByRole('button', { name: 'כיסא 3 פנוי' }).click()
+  await page.getByLabel('שם השחקן').fill('דני')
+  await page.getByRole('button', { name: /להושיב עם/ }).click()
+  await expect(page.getByText('כבר יש דני בשולחן')).toBeVisible()
+  await page.getByRole('button', { name: 'סגירה' }).click()
+
+  // Re-buys: default for two players, another amount undone.
+  for (const name of ['שלו', 'דני']) {
+    await page.getByRole('button', { name: new RegExp(`^${name},`) }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /עוד ₪50/ }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
   }
-  await buyIn('שלו', '50'); await buyIn('שלו', '50')
-  await buyIn('דני', '100'); await buyIn('אבי', '100'); await buyIn('יוסי', '50')
-  await expect(page.getByText(/3,500 זיטונים בקופה/)).toBeVisible()
+  await page.getByRole('button', { name: /^אבי,/ }).click()
+  await page.getByRole('button', { name: 'סכום אחר' }).click()
+  await page.getByLabel('סכום אחר בשקלים').fill('70')
+  await page.getByRole('button', { name: 'כניסה של ₪70' }).click()
+  await expect(page.getByTestId('bank')).toHaveText('₪320')
+  await page.getByRole('button', { name: /^אבי,/ }).click()
+  await page.getByRole('button', { name: /ביטול כניסה שנייה/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /עוד ₪50/ }).click()
+  await expect(page.getByTestId('bank')).toHaveText('₪300')
 
-  await page.getByRole('button', { name: 'ספירה' }).click()
-  await page.getByLabel('זיטונים של שלו').fill('1300')
-  await page.getByLabel('זיטונים של יוסי').fill('900')
-  await page.getByLabel('זיטונים של דני').fill('500')
-  await page.getByLabel('זיטונים של אבי').fill('760')
-  await expect(page.getByText('חסרים 40 זיטונים — ספרו שוב לפני שסוגרים')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'סיים ספירה' })).toHaveAttribute('aria-disabled', 'true')
-  await page.getByLabel('זיטונים של אבי').fill('800')
-  await page.getByRole('button', { name: 'סיים ספירה' }).click()
+  // A friend joins from the WhatsApp link, which must not carry the host token.
+  const href = await page.getByRole('link', { name: 'הזמנה בוואטסאפ' }).getAttribute('href')
+  const text = decodeURIComponent(href!)
+  const token = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('pnl:host:'))![1] as string)
+  expect(text).not.toContain(token)
+  const invite = text.match(/https?:\/\/\S+$/)![0]
+  expect(invite.startsWith(table)).toBe(true)
 
-  await expect(page.getByText('יוסי לוקח את הערב')).toBeVisible()
-  await expect(page.getByTestId('transfer')).toHaveCount(3)
+  const guestPhone = await browser.newContext(phone)
+  const guest = await guestPhone.newPage()
+  await guest.goto(invite)
+  await guest.getByRole('button', { name: 'כיסא 7 פנוי' }).click()
+  await guest.getByLabel('השם שלך').fill('יוסי')
+  await guest.getByRole('button', { name: /להתיישב עם/ }).click()
+  await expect(guest.getByRole('button', { name: 'עוד ₪50 ליוסי' })).toBeVisible()
+  await expect(guest.getByRole('button', { name: /סיום|הגדרות/ })).toHaveCount(0)
+  // The admin's phone follows.
+  await expect(page.getByTestId('bank')).toHaveText('₪350', { timeout: 15_000 })
+
+  // Count: 40 short, then balanced.
+  await page.getByRole('button', { name: 'סיום' }).click()
+  await page.getByLabel('ז׳יטונים של שלו').fill('1300')
+  await page.getByLabel('ז׳יטונים של יוסי').fill('900')
+  await page.getByLabel('ז׳יטונים של דני').fill('500')
+  await page.getByLabel('ז׳יטונים של אבי').fill('760')
+  await expect(page.getByText('חסרים 40 ז׳יטונים. ספרו שוב לפני שסוגרים')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'סגירת הערב' })).toBeDisabled()
+  await expect(guest.getByText('סופרים ז׳יטונים')).toBeVisible({ timeout: 15_000 })
+  await page.getByLabel('ז׳יטונים של אבי').fill('800')
+  await page.getByRole('button', { name: 'סגירת הערב' }).click()
+
+  // Settlement on both phones.
+  for (const p of [page, guest]) {
+    await expect(p.getByRole('heading', { name: 'המקום הראשון: יוסי' })).toBeVisible({ timeout: 15_000 })
+    await expect(p.getByTestId('transfer')).toHaveCount(3)
+  }
+
+  // The next table, with the closed one still in the scroller.
+  await page.getByRole('button', { name: 'שולחן חדש' }).click()
+  await expect(page.getByText('השולחן מוכן')).toBeVisible()
+  await expect(page.getByRole('button', { name: /פרטי השולחן/ })).toHaveCount(2)
+  await guestPhone.close()
 })

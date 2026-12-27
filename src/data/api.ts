@@ -161,10 +161,11 @@ export async function selfBuyIn(nightId: string): Promise<void> {
   await rpc('self_buy_in', { p_participant_token: seat.token, p_night_id: nightId })
 }
 
+/** Throws 'not_found' for an unknown or malformed night id. */
 export async function loadNight(nightId: string): Promise<NightData> {
   const sb = supabase()
   const { data: night, error } = await sb.from('nights').select('*').eq('id', nightId).single()
-  if (error) throw new Error(error.message)
+  if (error) throw new Error(['PGRST116', '22P02'].includes(error.code) ? 'not_found' : error.message)
   const [np, bi, co] = await Promise.all([
     sb.from('night_players').select('player_id,seat_index,joined_at').eq('night_id', nightId),
     sb.from('buy_ins').select('*').eq('night_id', nightId).order('created_at'),
@@ -173,7 +174,17 @@ export async function loadNight(nightId: string): Promise<NightData> {
   const seats: Seat[] = np.data ?? []
   const ids = seats.map((r) => r.player_id)
   const pl = await sb.from('players').select('*').in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']).order('color_index')
+  // A partial answer would show wrong money, so fail as a whole.
+  const failed = np.error ?? bi.error ?? co.error ?? pl.error
+  if (failed) throw new Error(failed.message)
   return { night, players: pl.data ?? [], seats, buyIns: bi.data ?? [], counts: co.data ?? [] }
+}
+
+export async function loadNights(ids: string[]): Promise<Night[]> {
+  if (ids.length === 0) return []
+  const { data, error } = await supabase().from('nights').select('*').in('id', ids)
+  if (error) throw new Error(error.message)
+  return data
 }
 
 export async function loadGroup(groupId: string): Promise<{ group: Group; players: Player[]; nights: Night[] }> {

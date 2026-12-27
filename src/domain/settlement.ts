@@ -48,10 +48,13 @@ export function minimizeTransfers(results: PlayerResult[]): Transfer[] {
   return transfers.sort((a, b) => r(b.from) - r(a.from) || r(a.to) - r(b.to))
 }
 
+/** Unicode isolate: keeps "+₪80" in order inside a Hebrew message. */
+const ltr = (s: string) => `\u2066${s}\u2069`
+
 export function shareText(nightName: string, dateLabel: string, results: PlayerResult[], transfers: Transfer[]): string {
   const name = (id: string) => results.find((r) => r.playerId === id)?.name ?? id
   const lines = [`🃏 ${nightName} · ${dateLabel}`, '', 'תוצאות:']
-  for (const r of results) lines.push(`${r.name}: ${formatShekels(r.net, { signed: true })}`)
+  for (const r of results) lines.push(`${r.name}: ${ltr(formatShekels(r.net, { signed: true }))}`)
   lines.push('', 'העברות:')
   if (transfers.length === 0) lines.push('אין העברות')
   for (const t of transfers) lines.push(`${name(t.from)} ← ${name(t.to)} ${formatShekels(t.amount)}`)

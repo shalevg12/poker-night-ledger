@@ -39,7 +39,7 @@ describe('Leaderboard', () => {
     const places = screen.getAllByTestId('podium-place')
     expect(places.map((p) => p.getAttribute('data-place'))).toEqual(['2', '1', '3'])
     expect(places[1]).toHaveTextContent('אבי')
-    expect(places[1]).toHaveTextContent('+40 ₪')
+    expect(places[1]).toHaveTextContent('+₪40')
     expect(places[0]).toHaveTextContent('בן')
   })
 

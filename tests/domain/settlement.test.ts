@@ -64,8 +64,10 @@ describe('settlement', () => {
   })
   it('share text has transfer line and night name', () => {
     const text = shareText('ערב חמישי', '21.12', results, minimizeTransfers(results))
-    expect(text).toContain('דני ← יוסי 40 ₪')
+    expect(text).toContain('דני ← יוסי ₪40')
     expect(text).toContain('ערב חמישי')
+    // signed amounts are isolated so the sign stays on the left in a Hebrew chat
+    expect(text).toContain('יוסי: \u2066+₪40\u2069')
   })
 })
 

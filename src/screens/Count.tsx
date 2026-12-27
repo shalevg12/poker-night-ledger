@@ -1,131 +1,190 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { setCount, setNightStatus } from '../data/api'
+import { errorCode } from '../data/errors'
 import { useNight } from '../data/useNight'
 import { countStatus } from '../domain/count'
-import { formatChips } from '../domain/money'
-import { ActionDock } from '../ui/ActionDock'
+import { chipsToAgorot, formatChips } from '../domain/money'
+import { peopleOf } from '../table/people'
+import { FeltMessage, initial, LoadingScene, NO_SEATS, Scene } from '../table/Scene'
 import { Avatar } from '../ui/Avatar'
-import { GlassPanel } from '../ui/GlassPanel'
-import { GoldButton } from '../ui/GoldButton'
-import { ScreenBg } from '../ui/ScreenBg'
+import { Button } from '../ui/Button'
+import { DimScreen } from '../ui/DimScreen'
+import { Money } from '../ui/Money'
+import { Toast } from '../ui/Toast'
+import { useKeyboard } from '../ui/useKeyboard'
+import { OfflineScene } from './LiveTable'
 
 export function Count() {
   const { nightId = '' } = useParams()
   const nav = useNavigate()
-  const { night, players, buyIns, counts, isHost, bankChips, loading } = useNight(nightId)
+  const { night, players, seats, buyIns, counts, isHost, bankChips, loading, error, offline, reload } = useNight(nightId)
   const [values, setValues] = useState<Record<string, string>>({})
   const [focused, setFocused] = useState<string | null>(null)
   const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const keyboard = useKeyboard()
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  /** Typed but not yet confirmed by the server. */
   const pending = useRef<Record<string, number>>({})
 
   // Seed from server counts for fields the host hasn't touched locally.
   useEffect(() => {
+    if (!isHost) return
     setValues((v) => {
       const next = { ...v }
       for (const c of counts) if (next[c.player_id] === undefined) next[c.player_id] = String(c.chips)
       return next
     })
-  }, [counts])
+  }, [counts, isHost])
 
   useEffect(() => {
     if (night?.status === 'closed') nav(`/n/${nightId}/settle`, { replace: true })
+    if (night?.status === 'open') nav(`/n/${nightId}`, { replace: true })
   }, [night?.status, nightId, nav])
 
   useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), [])
 
-  if (loading || !night) return <main style={{ padding: 24 }}>טוען…</main>
+  // Back online: send what couldn't be saved.
+  useEffect(() => {
+    if (offline) return
+    for (const [id, chips] of Object.entries(pending.current)) {
+      setCount(nightId, id, chips).then(() => { if (pending.current[id] === chips) delete pending.current[id] }).catch(() => { /* sent again on close */ })
+    }
+  }, [offline, nightId])
 
+  // Keep the row being typed in view once the keyboard has shrunk the list.
+  useEffect(() => {
+    if (keyboard.open) document.activeElement?.closest('.count-row')?.scrollIntoView?.({ block: 'center' })
+  }, [keyboard.open, focused])
+
+  if (loading) return <LoadingScene />
+  if (error) return <main className="table-screen"><Scene seats={NO_SEATS}><FeltMessage title="השולחן לא נמצא">בקשו מהמנהל לשלוח את הקישור שוב</FeltMessage></Scene></main>
+  if (!night) return <OfflineScene onRetry={reload} />
+
+  const ratio = night.ratio
+  // The admin sees what they typed; everyone else sees the live counts.
+  const valueOf = (id: string) => (isHost ? values[id] ?? '' : String(counts.find((c) => c.player_id === id)?.chips ?? ''))
   // Only players who bought in (or already have chips) take part in the count.
-  const rows = players.filter((p) => buyIns.some((b) => b.player_id === p.id) || counts.some((c) => c.player_id === p.id) || (values[p.id] ?? '') !== '')
+  const rows = peopleOf({ players, seats, buyIns }).filter((p) => p.buyIns.length > 0 || valueOf(p.player.id) !== '')
   const record: Record<string, number | null> = {}
-  for (const p of rows) {
-    const v = values[p.id]
-    record[p.id] = v === undefined || v === '' ? null : Number(v)
-  }
+  for (const { player } of rows) record[player.id] = valueOf(player.id) === '' ? null : Number(valueOf(player.id))
   const st = countStatus(bankChips, record)
 
+  function save(id: string) {
+    clearTimeout(timers.current[id])
+    const chips = pending.current[id]
+    return setCount(nightId, id, chips).then(() => {
+      if (pending.current[id] === chips) delete pending.current[id]
+    })
+  }
+
+  function fail(e: unknown) {
+    const code = errorCode(e)
+    setErr(code === 'unbalanced' ? 'הספירה בשרת לא מאוזנת. בדקו את המספרים ונסו שוב'
+      : code === 'network' ? 'אין חיבור. המספר האחרון עוד לא נשמר'
+      : code === 'forbidden' ? 'אין לטלפון הזה הרשאה לפעולה'
+      : 'הפעולה לא נשמרה. נסו שוב')
+    void reload()
+  }
+
   function onChange(id: string, raw: string) {
-    const digits = raw.replace(/\D/g, '')
+    // Nine digits is the most the database column holds.
+    const digits = raw.replace(/\D/g, '').slice(0, 9)
     setValues((v) => ({ ...v, [id]: digits }))
+    setErr('')
     clearTimeout(timers.current[id])
     delete pending.current[id]
     if (digits === '') return
     pending.current[id] = Number(digits)
-    timers.current[id] = setTimeout(() => {
-      delete pending.current[id]
-      setCount(nightId, id, Number(digits)).catch((e: Error) => setErr(e.message))
-    }, 400)
+    timers.current[id] = setTimeout(() => { save(id).catch(fail) }, 400)
   }
 
-  async function finish() {
-    if (!st.balanced) return
+  async function write(action: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setErr('')
     try {
-      // flush any debounced writes so the server sees the final numbers
-      for (const [id, chips] of Object.entries(pending.current)) {
-        clearTimeout(timers.current[id])
-        await setCount(nightId, id, chips)
-      }
-      pending.current = {}
-      await setNightStatus(nightId, 'closed')
-      nav(`/n/${nightId}/settle`)
+      // The server must have the final numbers, including any whose save failed earlier.
+      for (const id of Object.keys(pending.current)) await save(id)
+      await action()
     } catch (e) {
-      setErr((e as Error).message === 'unbalanced' ? 'הספירה לא מאוזנת בשרת' : (e as Error).message)
+      fail(e)
     }
+    setBusy(false)
   }
 
-  const message = st.missingPlayers.length > 0
-    ? 'ממתינים לספירה של כל השחקנים'
-    : st.balanced
-      ? 'מאוזן ✓'
-      : st.diff < 0
-        ? `חסרים ${formatChips(-st.diff)} זיטונים — ספרו שוב לפני שסוגרים`
-        : `יש ${formatChips(st.diff)} זיטונים יותר מדי`
-  const pct = Math.min(100, bankChips === 0 ? 0 : (st.counted / bankChips) * 100)
-  const color = st.balanced ? 'var(--win)' : st.diff > 0 ? 'var(--loss)' : 'var(--gold-solid)'
+  const finish = () => {
+    if (!st.balanced) return
+    void write(async () => {
+      await setNightStatus(nightId, 'closed')
+      nav(`/n/${nightId}/settle`, { replace: true })
+    })
+  }
+  const reopen = () => write(async () => {
+    await setNightStatus(nightId, 'open')
+    nav(`/n/${nightId}`, { replace: true })
+  })
+
+  const missing = st.missingPlayers.map((id) => rows.find((r) => r.player.id === id)!.player.name)
+  const over = st.diff > 0
+  const color = st.balanced ? 'win' : over ? 'over' : ''
+  const difference = over ? `יש ${formatChips(st.diff)} ז׳יטונים יותר מדי` : st.diff < 0 ? `חסרים ${formatChips(-st.diff)} ז׳יטונים` : ''
+  const waiting = missing.length === 1 ? `נשאר לספור את ${missing[0]}` : `נשארו ${missing.length} שחקנים לספור`
+  const message = st.balanced ? 'מאוזן. כל הז׳יטונים נספרו'
+    : missing.length === 0 ? `${difference}. ספרו שוב לפני שסוגרים`
+    : isHost && difference ? `${waiting}. ${difference}`
+    : waiting
+  const pct = st.expected > 0 ? Math.min(100, (st.counted / st.expected) * 100) : st.balanced ? 100 : 0
 
   return (
-    <main style={{ padding: 20, paddingBottom: 120, maxWidth: 420, margin: '0 auto' }}>
-      <ScreenBg variant="dim" />
-      <h1 style={{ fontFamily: 'var(--font-display)', margin: '8px 0 14px' }}>ספירת זיטונים</h1>
-      <GlassPanel style={{ padding: 16, marginBottom: 14 }}>
-        <div style={{ fontSize: 30, fontFamily: 'var(--font-display)', fontWeight: 900 }} dir="ltr">{`${formatChips(st.counted)} / ${formatChips(st.expected)}`}</div>
-        <div style={{ height: 8, borderRadius: 4, background: 'rgba(255,255,255,.12)', margin: '10px 0' }}>
-          <div style={{ width: `${pct}%`, height: '100%', borderRadius: 4, background: color }} />
+    <DimScreen pinned dock={isHost && !keyboard.open && (
+      <Button icon={st.balanced ? 'check' : undefined} disabled={!st.balanced || offline} loading={busy} onClick={finish}>סגירת הערב</Button>
+    )}>
+      <header className="dim-head">
+        <div className="grow">
+          <h1>{isHost ? 'ספירת ז׳יטונים' : 'סופרים ז׳יטונים'}</h1>
+          <p>{isHost ? 'כמה נשאר לכל אחד' : 'המנהל סופר, זה מתעדכן לבד'}</p>
         </div>
-        <div style={{ color }}>{message}</div>
-      </GlassPanel>
+        {isHost && <Button kind="ghost" className="compact" disabled={busy || offline} onClick={reopen}>חזרה למשחק</Button>}
+      </header>
 
-      <div style={{ display: 'grid', gap: 10 }}>
-        {rows.map((p) => {
-          const has = (values[p.id] ?? '') !== ''
+      <section className="count-status" aria-label="מצב הספירה">
+        <div className="count-numbers">
+          <span className="count-total" data-testid="counted">{formatChips(st.counted)}</span>
+          <span className="small muted">מתוך {formatChips(st.expected)}</span>
+        </div>
+        <div className="progress"><div className={color} style={{ width: `${pct}%` }} /></div>
+        <div className={`small strong ${st.balanced ? 'win' : ''}`} role="status">{message}</div>
+      </section>
+
+      <ul className="count-rows">
+        {rows.map(({ player }) => {
+          const v = valueOf(player.id)
+          const typing = focused === player.id
           return (
-            <GlassPanel key={p.id} style={{ padding: 12, display: 'flex', alignItems: 'center', gap: 12 }}>
-              <Avatar initial={p.name[0]} colorIndex={p.color_index} size={40} />
-              <div style={{ flex: 1 }}>
-                <div>{p.name}</div>
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{focused === p.id ? 'מזין עכשיו…' : has ? 'נספר ✓' : 'ממתין'}</div>
+            <li key={player.id} className={typing ? 'card-row count-row typing' : 'card-row count-row'}>
+              <Avatar initial={initial(player.name)} colorIndex={player.color_index} size={40} />
+              <div className="grow">
+                <bdi className="strong ellipsis">{player.name}</bdi>
+                {typing ? <div className="small muted">מקלידים עכשיו</div>
+                  : v !== '' ? <div className="small win">נספר, שווה <Money agorot={chipsToAgorot(Number(v), ratio)} /></div>
+                  : <div className="small muted">עוד לא נספר</div>}
               </div>
-              <input
-                aria-label={`זיטונים של ${p.name}`}
-                inputMode="numeric"
-                disabled={!isHost}
-                value={values[p.id] ?? ''}
-                onFocus={() => setFocused(p.id)}
-                onBlur={() => setFocused(null)}
-                onChange={(e) => onChange(p.id, e.target.value)}
-                style={{ width: 90, textAlign: 'center', fontSize: 18 }}
-              />
-            </GlassPanel>
+              {isHost ? (
+                <input
+                  className="count-input" aria-label={`ז׳יטונים של ${player.name}`} inputMode="numeric" autoComplete="off" placeholder="–"
+                  disabled={offline && !typing}
+                  value={typing || v === '' ? v : formatChips(Number(v))}
+                  onFocus={() => setFocused(player.id)} onBlur={() => setFocused(null)}
+                  onChange={(e) => onChange(player.id, e.target.value)}
+                />
+              ) : <span className={v === '' ? 'count-input muted' : 'count-input'}>{v === '' ? '–' : formatChips(Number(v))}</span>}
+            </li>
           )
         })}
-      </div>
-      {err && <p role="alert" style={{ color: 'var(--loss)' }}>{err}</p>}
-
-      <ActionDock>
-        {isHost ? <GoldButton disabled={!st.balanced} onClick={finish}>סיים ספירה</GoldButton> : <span style={{ color: 'var(--muted)' }}>המארח סופר…</span>}
-      </ActionDock>
-    </main>
+      </ul>
+      {offline ? <Toast kind="offline">אין חיבור. מה שמוצג עלול להיות ישן</Toast> : err && <Toast kind="error">{err}</Toast>}
+    </DimScreen>
   )
 }

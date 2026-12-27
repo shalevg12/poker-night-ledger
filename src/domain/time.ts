@@ -14,3 +14,18 @@ export function countdownLabel(endsAt: Date, now: Date = new Date()): string | n
   const mins = Math.ceil(ms / 60000)
   return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`
 }
+
+/** "20:41" in the phone's time zone. */
+export function clock(iso: string): string {
+  const d = new Date(iso)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** A poker night runs past midnight, so its day ends at 06:00. */
+const pokerDay = (d: Date) => new Date(d.getTime() - 6 * 3600_000).toDateString()
+
+/** "היום" for tonight's table, else "18.12". */
+export function dayLabel(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso)
+  return pokerDay(d) === pokerDay(now) ? 'היום' : `${d.getDate()}.${d.getMonth() + 1}`
+}
